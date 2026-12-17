@@ -1,0 +1,4 @@
+lstg.SetWindowed(true)
+lstg.SetVsync(false)
+lstg.SetResolution(1280,960)
+lstg.SetFPS(60)
