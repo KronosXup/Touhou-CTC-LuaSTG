@@ -32,7 +32,7 @@ end
         (" local _bHoming=false", " local _bHoming=false\n local pulled=false"),
         (
             "   local _nSpeed=(- 2.5)",
-            "   if not pulled and canPull(e,_nKind,_nX,_nY)then pulled=true;_bHoming=true end\n   local _nSpeed=(- 2.5)",
+            "   if (not e.w.options.reference or e.w.options.enhancedPickup) and not pulled and canPull(e,_nKind,_nX,_nY)then pulled=true;_bHoming=true end\n   local _nSpeed=(- 2.5)",
         ),
         (
             "if B.truth((B.truth((_nObjCount > 20)) and B.truth(_bHoming))) then",

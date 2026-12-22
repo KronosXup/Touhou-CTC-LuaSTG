@@ -6,6 +6,7 @@ local bus=require('shortsound')
 function S.init()bus.init()end
 function S.close()bus.close()end
 local active,paused=nil,false
+local carry
 local music,sounds,missing,played={},{},{},{}
 local menu='lib/thccl/se/'
 local aliases={
@@ -81,16 +82,23 @@ function S.prepare(file)
     if music[path]==nil then music[path]=pcall(L.LoadMusic,path,path,0,0,false)end
     if music[path]then return path end
 end
-function S.reset()
+function S.reset(keepMusic)
     bus.silence()
+    played={}
+    carry=keepMusic and active
+    if carry then S.pause(false);return end
     if active then L.StopMusic(active)end
-    active=nil;paused=false;played={}
+    active=nil;paused=false
 end
-function S.music(w,file)
-    if active then L.StopMusic(active);active=nil end
-    paused=false
-    if file==0 or w.storage.config.CONFIG_BGM==false then return end
-    active=S.prepare(file)
+function S.music(w,file,early)
+    local track
+    if file~=0 and w.storage.config.CONFIG_BGM~=false then track=S.prepare(file)end
+    -- Only the next scripted cue may inherit this playback position.
+    local same=track and track==active and track==carry
+    carry=early and track
+    if same and (not L.GetMusicState or L.GetMusicState(track)=='playing')then return end
+    if active then L.StopMusic(active)end
+    active=track;paused=false
     if active then L.PlayMusic(active,base)end
 end
 function S.tick(w)

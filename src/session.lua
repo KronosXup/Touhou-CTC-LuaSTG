@@ -142,7 +142,7 @@ function Session:exitInput(edges)
     end
 end
 
-function Session:close()
+function Session:close(keepMusic)
     ReplayMenu.release(self)
     self.replayMenu = nil
     self.recording = nil
@@ -153,7 +153,7 @@ function Session:close()
         if w.dirty then self.dirty = true end
         self.world = nil
     end
-    if self.audio then self.audio.reset() end
+    if self.audio then self.audio.reset(keepMusic) end
     self:save()
 end
 
@@ -168,9 +168,11 @@ function Session:transition()
     self.repeatDelay = 0
 end
 
-function Session:enter(request)
-    self:close()
+function Session:enter(request, returnPractice, fixedSeed)
     local r = request or {}
+    local fromPractice = self.scene == 'practice' or (self.request and self.request.stage == 7)
+    local keepMusic = returnPractice or (fromPractice and r.stage == 7)
+    self:close(keepMusic and self.storage.config.CONFIG_BGM ~= false)
     self.scene = r.stage ~= nil and 'play' or 'title'
     self.changed = true
     self.pending = 0
@@ -178,12 +180,14 @@ function Session:enter(request)
     self.selection = nil
     self.titleConfirm = nil
     self.spells = nil
-    self.returnPractice = nil
-    self.seed = B.nextSeed(self.seed)
+    self.returnPractice = returnPractice
+    self.seed = fixedSeed or B.nextSeed(self.seed)
+    self.fraction, self.chord = 0, nil
     self.storage.selection.player = self.player
     self.dirty = true
     if self.storage.result then self.storage.result.RESUME_ENABLE = nil end
     self.request = { stage = r.stage, level = r.level or 1, route = r.route or 0, spell = r.spell or 0 }
+    self.request.scc = r.scc
     if self.scene == 'play' then
         self.recording = Replay.begin(self.request, self.player, self.seed, self.storage.config)
     end
@@ -192,10 +196,21 @@ function Session:enter(request)
         graphics = self.graphics,
         player = self.player,
         storage = self.storage,
+        reference = self.opts.reference,
+        direct = self.opts.direct,
+        shortVolley = self.opts.shortVolley,
+        clearPlus = self.opts.clearPlus,
+        cutMissLaser = self.opts.cutMissLaser,
+        fixReentry = self.opts.fixReentry,
+        fine = self.opts.fine,
+        wholeStep = self.opts.wholeStep,
+        enhancedPickup = self.opts.enhancedPickup,
+        previousContact = self.opts.previousContact,
         stage = r.stage,
         level = r.level,
         route = r.route,
         spell = r.spell,
+        scc = r.scc,
         testing = self.opts.testing,
         seed = self.seed,
         trace = self.opts.trace,
@@ -203,10 +218,18 @@ function Session:enter(request)
     self.world = w
     if self.scene == 'play' then
         if r.stage == 7 then
-            self.request.level = w.stage.SPELL_PRACTICE_LEVEL_LIST[(r.spell or 0) + 1]
-            ReplayMenu.spellResult(w.stage)
+            self.request.level = r.scc and r.scc.level or w.stage.SPELL_PRACTICE_LEVEL_LIST[(r.spell or 0) + 1]
+            self.lastSCC = r.scc
+            if not r.scc then self.storage.selection.spell = self.request.spell + 1 end
+            ReplayMenu.spellResult(w.stage, not self.recording)
         end
         self:save()
+    elseif returnPractice then
+        -- Finish title setup offscreen with neutral input before reopening the picker.
+        for _ = 1, 120 do
+            self:logic(0, 0)
+            if not self.returnPractice then break end
+        end
     end
 end
 
@@ -216,6 +239,7 @@ function Session:pause()
     self.cursor = 1
     self.pending = 0
     self.world.feedback = nil
+    if self.opts.wholeStep then self.chord = nil end
     if self.audio then self.audio.pause(true) end
 end
 
@@ -255,6 +279,8 @@ function Session:menu(edges)
         else
             self:enter(self.request)
         end
+    elseif action == 'practice' then
+        self:enter(nil, true)
     elseif action == 'title' then
         self:enter()
     elseif action == 'retry' then
@@ -301,13 +327,14 @@ local function finishRun(self, w)
         self:transition()
         if self.audio then self.audio.pause(true) end
     else
-        local result = self.storage.result or {}
-        if result.RESUME_ENABLE == 1 then
+        local result = w.storage.result or {}
+        if self.request.scc and result.RESUME_ENABLE == 1 then
+            self:enter(self.request)
+        elseif result.RESUME_ENABLE == 1 then
             self:enter(copyRequest(result))
         else
             local practice = self.request.stage == 7 and w.stage.m_nSpellPracticeRetryTime >= 0
-            self:enter()
-            self.returnPractice = practice
+            self:enter(nil, practice)
         end
     end
 end
@@ -324,7 +351,7 @@ function Session:logic(keys, pushed)
     end
     local t = self.recording
     if t and not t.sealed then Replay.push(t, w, keys, pushed) end
-    w:step(band(keys, Key.GAMEPLAY), true, pushed)
+    w:step(band(keys, Key.GAMEPLAY), w.options.direct or not w.jp201, pushed)
     if t and not t.sealed then
         Replay.mark(t, w)
         if self.request.stage == 7 and s.m_nSpellPracticeRetryTime >= 0 and Replay.prepare(t, w) then
@@ -381,48 +408,88 @@ local function menuInput(self, keys, physical, edges, span)
     self:menu(edges)
 end
 
--- Movement uses every sample. Short presses survive until the next 60 Hz tick.
-local function simulate(self, keys, edges, span)
-    if self.scene == 'play' and held(edges, Key.BOMB_OR_USER) then self.chord = band(keys, Key.MOVEMENT) end
-    self.pending = bor(self.pending, band(edges, Key.GAMEPLAY))
+-- A bomb or orb keeps its press-time chord. Movement uses the latest keys.
+local function commit(self,keys,whole)
+    if whole then self.world:playerInput(keys,1) end
+    local pushed=self.pending
+    self.pending=0
+    local sample=bor(keys,pushed)
+    if self.chord~=nil then
+        if held(sample,Key.BOMB_OR_USER) then
+            sample=bor(band(sample,bnot(Key.MOVEMENT)),self.chord)
+        end
+        self.chord=nil
+    end
+    self:logic(sample,pushed)
+end
+
+local function simulate(self, keys, edges, span, travel, previous)
+    local opts=self.world.options
+    local direct=opts.direct and self.scene=='play'
+    local whole=direct and opts.wholeStep
+    if self.scene=='play' and opts.reference and not (direct and (opts.fine or whole)) then
+        local w=self.world
+        self.fraction=self.fraction+span/(1+(w.slow or 0))
+        while self.fraction>=1-1e-8 do
+            self.fraction=math.max(0,self.fraction-1)
+            if direct or not w.jp201 then w:playerInput(keys,1)end
+            self:logic(keys,0)
+            if self.world~=w or w.ended or self.scene~='play' then break end
+        end
+        return
+    end
     local dt = span / (1 + (self.world.slow or 0))
+    if whole and self.fraction+dt>=2-1e-8 then
+        -- Only an unchanged heading can continue through missed ticks.
+        -- Apply a change of speed or direction on the latest tick.
+        local w=self.world
+        local oldX,oldY=Key.flight(previous)
+        local newX,newY=Key.flight(keys)
+        local carry=oldX==newX and oldY==newY and Key.MOVEMENT or Key.SLOW
+        local heldKeys=bor(band(previous,keys,Key.ACTIONS+Key.SKIP),band(previous,carry))
+        while self.fraction+dt>=2-1e-8 do
+            dt=dt+self.fraction-1
+            self.fraction=0
+            commit(self,heldKeys,true)
+            if w~=self.world or w.ended or self.scene~='play' then return end
+        end
+    end
+    if self.scene == 'play' and held(edges, Key.BOMB_OR_USER) then self.chord = band(keys, Key.MOVEMENT) end
+    -- A released direction must never become another step.
+    local latch=direct and (Key.ACTIONS+Key.SKIP) or Key.GAMEPLAY
+    self.pending = bor(self.pending, band(edges, latch))
     if
         self.scene == 'play'
         and self.fraction + dt < 1 - 1e-8
         and held(edges, Key.ACTIONS)
+        and not (direct and (self.world.loadingSCC or self.world.resumePlayer))
         and not self.opts.noFeedback
     then
         Feedback.sample(self.world, keys, band(self.pending, Key.ACTIONS))
     end
     while dt > 1e-8 do
         local part = min(dt, 1 - self.fraction)
-        if self.scene == 'play' then self.world:playerInput(keys, part) end
+        if self.scene=='play' and not whole then
+            if travel and direct then travel(self.world,part)else self.world:playerInput(keys,part)end
+        end
         if self.world.feedback then self.world.feedback.elapsed = self.world.feedback.elapsed + part end
         self.fraction = self.fraction + part
         dt = dt - part
         if self.fraction >= 1 - 1e-8 then
             self.fraction = 0
-            local pushed = self.pending
-            local sample = bor(keys, pushed)
-            self.pending = 0
-            if self.chord ~= nil then
-                if held(sample, Key.BOMB_OR_USER) then
-                    sample = bor(band(sample, bnot(Key.MOVEMENT)), self.chord)
-                end
-                self.chord = nil
-            end
             local w = self.world
-            self:logic(sample, pushed)
+            commit(self,keys,whole)
             if w ~= self.world or w.ended or self.scene == 'practice' then break end
         end
     end
 end
 
-function Session:advance(keys, span)
+function Session:advance(keys, span, travel)
     local physical = keys
     self.blocked = band(keys, self.blocked or 0)
     keys = band(keys, bnot(self.blocked))
-    local edges = band(keys, bnot(self.last))
+    local previous = self.last
+    local edges = band(keys, bnot(previous))
     self.last = keys
     self.clock = self.clock + span
 
@@ -435,6 +502,10 @@ function Session:advance(keys, span)
         if not keys then return end
     elseif self.scene == 'play' then
         if held(edges, Key.PAUSE) then return self:pause() end
+        if held(edges, Key.CANCEL) and self.request.stage == 7 and self.world.stage.m_nSpellPracticeRetryTime >= 0 then
+            self:enter(nil, true)
+            return self:sound('@cancel')
+        end
         if held(edges, Key.QUIT) then return self:enter() end
         if held(edges, Key.RETRY) then return self:enter(self.request) end
         if
@@ -448,7 +519,7 @@ function Session:advance(keys, span)
     else
         return menuInput(self, keys, physical, edges, span)
     end
-    simulate(self, keys, edges, span)
+    simulate(self, keys, edges, span, travel, previous)
 end
 
 return Session

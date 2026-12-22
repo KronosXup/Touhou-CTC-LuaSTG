@@ -23,12 +23,12 @@ for i,t in ipairs(draws)do
     if t[1]=='bomb' then spell=i end
     if t[1]=='atlas' and t[2]==143 then ally=i end
     if t[1]=='atlas' and t[2]==148 then enemy=i end
-    if t[1]=='builtin/shot.png' and t[4]==1 and t[5]==94 then
-        assert(t[2]==p.x and t[3]==p.y and t[8]==255 and t[10]==.55)
+    if t[1]=='art/focus.png' and t[4]==27 and t[5]==27 then
+        assert(t[2]==p.x and t[3]==p.y and t[8]==255 and t[6]==10 and t[7]==10 and t[10]==1 and t[11]==1)
         focus=i
     end
 end
-assert(player<spell and spell<ally and ally<focus and focus<enemy)
+assert(player<spell and spell<ally and ally<enemy and enemy<focus)
 for _,k in ipairs{{5,21},{10,30},{15,37},{20,48},{25,57},{30,66},{35,75},{40,84},{60,96},{80,96},{120,96}}do
     R.bullet(w,{pic=15,x=120,y=120,age=1,angle=0,delay=k[1]-1})
     local glow=draws[#draws]
@@ -52,7 +52,7 @@ local function repaint(death,respawn,guard)
     for _,t in ipairs(draws)do
         if t[1]=='actor'then actor=true end
         if t[1]=='option'then satellite=true end
-        if t[1]=='builtin/shot.png' and t[4]==1 and t[5]==94 then dot=true end
+        if t[1]=='art/focus.png' and t[4]==27 and t[5]==27 then dot=true end
         if t[1]=='builtin/effect.png'then
             assert(t[10]>t[11] and t[8]>0 and t[8]<255)
             rings[#rings+1]=t[9]

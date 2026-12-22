@@ -12,7 +12,7 @@ local G={system='system',atlas='atlas',fadingAtlas='fade',rgb=noop,rgba=noop,cli
 local ring,ship,focus,guard,label,glint,color
 function G.pic(file,x,y,l,t,width,height,alpha,a,sx,sy)
     if file=='builtin/effect.png' and sx>0 then ring=ring+1 end
-    if file=='builtin/shot.png' and l==1 and t==94 then focus=focus+1 end
+    if file=='art/focus.png' and l==27 and t==27 and width==10 and height==10 then focus=focus+1 end
     if file=='system' and t==384 then guard=guard+1 end
     if file=='fade' or file=='atlas' then color=alpha end
 end
@@ -34,7 +34,8 @@ local function check(w,t)
         ring,ship,focus,guard,label,glint=0,0,0,0,0,0
         screen.world(view)
         assert(ring==(t>0 and t<16 and 2 or 0),'rings at '..t)
-        assert(ship==(t>=60 and 1 or 0)and focus==ship and guard==ship,'visibility at '..t)
+        assert(ship==(t>=60 and 1 or 0)and guard==ship,'visibility at '..t)
+        assert(focus==(t<6 and 1 or ship), 'focus at '..t)
         assert(label==(t>5 and t<76 and 1 or 0),'label at '..t)
         assert(glint==(t<22 and 1 or 0),'flash at '..t)
     end

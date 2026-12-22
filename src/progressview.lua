@@ -53,14 +53,14 @@ local advice = {
 
 local function noticeLine(text, x, y, maxWidth, color)
     local scale = math.min(1, maxWidth / T.width(text, 16, -1))
-    T.print(text, x, y, 16, -1, 255, color, scale)
+    T.ui(text, x, y, 16, -1, 255, color, scale)
 end
 
 local function confirmExit(u)
     R.fill(0, 0, 640, 480, 222, 0x100a1a)
     local function center(text, y, col, scale)
         local x = 320 - (T.width(text, 16, -1) - 20) * 0.5 * scale
-        T.print(text, x, y, 16, -1, 255, col, scale)
+        T.ui(text, x, y, 16, -1, 255, col, scale)
     end
     local locked = u.profile and u.profile.lock
     local heading = zh and '进度未保存' or '記録が保存されていません'

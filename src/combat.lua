@@ -49,6 +49,9 @@ local function tag(o,pic)
         -- Player shot radii use the shorter side of the source rectangle,
         -- including the transparent collision helpers.
         o.r=t and min(t[3],t[4])*.5 or 3
+        -- Marisa C's long missile also has a rear circle. Both parts
+        -- consume a single penetration when they strike the same target.
+        o.rear=t and o.owner.w.jp201 and t[4]>=2*t[3] and not o.laser
     else
         local s=shape[o.pic]
         o.r=s and s.r or 3
@@ -210,6 +213,9 @@ function A:CreateLaser01(x,y,s,a,len,width,pic,d)
     b.moving=true;b.resist=false;b.maxLen=len;b.width=width
 end
 function A:CreatePlayerShot01(x,y,s,a,damage,pen,pic)
+    -- Only this constructor truncates X. Y and Obj_SetPosition keep
+    -- their fractional coordinates in the original engine.
+    if self.w.jp201 then x=B.trunc(x)end
     local b=shot(self,x,y,s,a,pic,0);b.hp=pen;b.damage=damage;b.basic=true
 end
 function A:CreateShotFromScript(sub,x,y,s,a,delay,arg)
@@ -326,7 +332,12 @@ function A:Obj_Create(kind,role)
     end
     return w:id(o)
 end
-function A:Obj_Delete(id)local o=object(self.w,id);if o and not o.clearFrames then o.dead=true end end
+function A:Obj_Delete(id)
+    local o=object(self.w,id)
+    if not o or o.clearFrames then return end
+    if self.w.jp201 and self.w.freezeShots and o.ally==false then o.endRequested=true
+    else o.dead=true end
+end
 function A:Obj_BeDeleted(id)local o=object(self.w,id);return not o or o.dead or o.clearFrames~=nil end
 function A:Obj_GetX(id)local o=object(self.w,id);return o and o.x or 0 end
 function A:Obj_GetY(id)local o=object(self.w,id);return o and o.y or 0 end
@@ -528,7 +539,7 @@ local function moveBullet(w,o)
             end
         end
         if o.moving then o.len=min(o.maxLen,o.len+abs(o.speed))end
-        if o.orb then o.x,o.y=B.translate(o.x,o.y,o.speed,o.angle)
+        if o.orb or (w.jp201 and o.ally and o.speed~=0) then o.x,o.y=B.translate(o.x,o.y,o.speed,o.angle)
         else w:move(o)end
     end
     if o.points then
@@ -559,9 +570,13 @@ local function playerShotHit(o,x,y,r)
     if o.laser then
         return lineD(o.x,o.y,o.u or o.x,o.v or o.y,x,y)<(max(0,(o.width or 1)*.25)+r)^2
     end
-    return d2(o.x,o.y,x,y)<((o.r or 0)+r)^2
+    local rr=((o.r or 0)+r)^2
+    if d2(o.x,o.y,x,y)<rr then return true end
+    if not o.rear then return false end
+    local u,v=B.translate(o.x,o.y,-o.r,o.angle)
+    return d2(u,v,x,y)<rr
 end
-local function laserDistance(b,p)
+local function laserDistance(b,x,y)
     if b.points then
         local path=b.points
         -- The engine clips two different index ranges at the ends:
@@ -573,7 +588,7 @@ local function laserDistance(b,p)
             local u,v=path[i-1],path[i]
             local len=sqrt(d2(u[1],u[2],v[1],v[2]))
             local reach=max(18,len-18)
-            nearest=min(nearest,lineDistance(u[1],u[2],v[1],v[2],p.x,p.y,reach*reach))
+            nearest=min(nearest,lineDistance(u[1],u[2],v[1],v[2],x,y,reach*reach))
         end
         return nearest
     end
@@ -582,7 +597,7 @@ local function laserDistance(b,p)
     if not b.u then return math.huge end
     if not b.moving and (b.t<=b.fireAt+8 or b.kill and b.kill-b.t<10)then return math.huge end
     local reach=max(18,b.len-18)
-    return lineDistance(b.x,b.y,b.u,b.v,p.x,p.y,reach*reach)
+    return lineDistance(b.x,b.y,b.u,b.v,x,y,reach*reach)
 end
 local function graze(w,b)
     local p=w.p
@@ -598,11 +613,22 @@ local function graze(w,b)
     w:sound('@graze')
     w:burst(p.x+(b.x-p.x)*.27,p.y+(b.y-p.y)*.27,10,8,3)
 end
+-- Event scripts suspend hostile contact without stopping the playfield.
+local function dialogShield(w)
+    if not w.dialog or w.options.legacyDialogHits then return false end
+    w.dialogShieldUsed=true
+    return true
+end
 local function enemyBullet(w,b)
     local p=w.p
-    if not b.hit or p.inv>0 or p.death>0 or p.respawn>0 or not p.hit or p.hit<=0 then return end
+    if not b.hit or not p.hit or p.hit<=0 then return end
+    -- Finish the graze scan for the contact frame without accepting a second hit.
+    local hitThisFrame=w.contactTick==w.tick
+    if not hitThisFrame and (w.protected or p.inv>0 or p.death>0 or p.respawn>0)then return end
+    if w.dialog and dialogShield(w)then return end
+    local x,y=p.sampleX or p.x,p.sampleY or p.y
     if b.laser then
-        local d=laserDistance(b,p)
+        local d=laserDistance(b,x,y)
         local r=max(0,b.width*.25)+p.hit
         if d<r*r then w:die()
         elseif d<(r+p.graze*.5)^2 then graze(w,b)end
@@ -610,12 +636,12 @@ local function enemyBullet(w,b)
     end
     if b.script then
         for _,shape in ipairs(b.circles)do
-            if circle(p.x,p.y,p.hit,shape.x,shape.y,shape.r)then w:die();return end
-            if d2(p.x,p.y,shape.x,shape.y)<(shape.r+p.hit)^2+(p.graze/2)^2 then graze(w,b)end
+            if circle(x,y,p.hit,shape.x,shape.y,shape.r)then w:die();return end
+            if d2(x,y,shape.x,shape.y)<(shape.r+p.hit)^2+(p.graze/2)^2 then graze(w,b)end
         end
         if not b.defaultHit then return end
     end
-    local dx,dy=p.x-b.x,p.y-b.y
+    local dx,dy=x-b.x,y-b.y
     if abs(dx)>=64 or abs(dy)>=64 then return end
     local center=dx*dx+dy*dy
     local d=center
@@ -630,9 +656,10 @@ local function enemyBullet(w,b)
     end
     local r=(b.r or 3)+p.hit
     if d<r*r then
+        if hitThisFrame then return end
         -- FLAN erases the local 6 px around the player. A large pellet
         -- can touch with its rim and keep moving through the border.
-        if not b.resist and center<=36 then b.dead=true end
+        if not b.resist and d2(p.x,p.y,b.x,b.y)<=36 then b.dead=true end
         w:die()
         -- The contact sprite is visible for this draw only. It has
         -- already left the collision and scoring lists.
@@ -642,13 +669,21 @@ local function enemyBullet(w,b)
     elseif d<r*r+(p.graze/2)^2 then graze(w,b)end
 end
 local function playerBullet(w,o)
+    -- 919 skipped the ordinary case. A bomb can clear the visual timer,
+    -- and a frozen player can resume later than the next simulation tick.
+    local stale
+    if o.laser and o.owner==w.player and o.created==w.tick and o.damage==0 then
+        if w.beamCutUsed and w.drawState.reentryTick==w.tick-1 then return end
+        stale=o.owner.beamRestartTick==w.tick
+    end
     for _,e in ipairs(w.enemies)do
         -- The target remains in the collision pass that killed it. In
         -- 2.01 simultaneous pellets all spend their penetration on it.
-        if (e.hp>0 or e.absorbAt==w.tick) and not e.dead and (e.inv<=0 or o.orb) then
+        if (e.hp>0 or e.absorbAt==w.tick) and not e.dead and (w.jp201 or e.inv<=0 or o.orb) then
             for _,t in ipairs(e.targets)do
                 if playerShotHit(o,t.x,t.y,t.r)then
-                    if o.orb then
+                    if stale then w.beamContactSkipped=true;return end
+                    if o.orb or w.jp201 then
                         -- Invincible targets register contact without taking HP.
                         if e.inv>0 then e.hitCount=e.hitCount+1
                         else
@@ -660,10 +695,10 @@ local function playerBullet(w,o)
                     -- A laser keeps its scripted fade/power cycle on contact.
                     if not o.laser then o.hp=o.hp-1 end
                     if w.tick%2==0 then w:burst(o.x,o.laser and t.y or o.y,17,14,4)end
-                    if o.orb then
-                        -- A segment hits only its first contact per tick.
-                        -- The orb samples its final position on the following
-                        -- callback before deletion starts the shockwave.
+                    if o.orb or (w.jp201 and o.id and not o.laser) then
+                        -- Controlled shots spend one penetration per tick.
+                        -- The script reads the final position once more before
+                        -- it sees deletion and starts its blast.
                         if o.hp<=0 then o.endRequested=true end
                         return
                     end
@@ -703,10 +738,12 @@ end
 function W:die(force)
     local p=self.p
     if self.options.testing and self.options.testing.safe then return end
-    if (p.inv>0 or self.feedback and self.feedback.guard) and not force or p.death>0 or p.respawn>0 then return end
+    if (self.protected or p.inv>0 or self.feedback and self.feedback.guard) and not force or p.death>0 or p.respawn>0 then return end
     local b=self.boss
+    if b and b.last and b.failLast then return end
+    if self.options.reference and not force then self.contactTick=self.tick end
+    if p.slow and not force then p.contactPoint={tick=self.tick,x=p.sampleX or p.x,y=p.sampleY or p.y}end
     if b and b.last then
-        if b.failLast then return end
         b.failed=true;b.misses=(b.misses or 0)+1
         b.failLast=self.tick+(force and 1 or 0)
         if not force then b.hp=0 end
@@ -721,7 +758,9 @@ function W:die(force)
         if not b.failed then b.missPending=true end
         b.failed=true;b.misses=(b.misses or 0)+1
     end
+    self.drawState.reentryTick=nil
     p.death=max(1,p.grace or 16)
+    if self.jp201 then p.inv=120 end
     -- The collision sound and rings start together, including a hit
     -- that will be rescued by a deathbomb.
     self:sound('@miss')
@@ -736,18 +775,49 @@ function W:startBomb(name,arg)
 end
 local function returnShip(w)
     local p=w.p
-    p.x,p.y=224,400;p.bombs=w.normBomb;p.inv=max(120,p.inv)
+    -- The option scripts have already run at the old position.
+    w.drawState.reentryTick=w.tick
+    w.drawState.optionOrigin={x=p.x,y=p.y}
+    -- Re-entry itself is the first of 120 protected ticks.
+    p.x,p.y=224,400;p.bombs=w.normBomb;p.inv=max(w.jp201 and 119 or 120,p.inv)
     w.player.m_bPlayerMissed=false
+    if w.playerNo==4 and w.options.fixReentry then w.player.beamOriginPending=true end
     if w.boss then w.boss.missPending=nil end
 end
-function W:playerFrame()
+local function playerScript(w)
+    if w.player.beamOriginPending then
+        w.player.beamOriginPending=nil
+        w.player.beamRestartTick=w.tick
+    end
+    w.drawState.optionOrigin=nil
+    local p=w.p
+    p.hit=0
+    w.pulseGrid=false
+    B.playerFrame(w.player,(p.death>0 or p.respawn>0)and 'Missed' or 'MainLoop')
+    w.pulseGrid=nil
+end
+function W:canBomb()
+    local p=self.p
+    return not self.forbidBomb and not self.dialog and not self.bomb and p.bombs>0 and p.respawn==0 and not(self.boss and self.boss.last)
+end
+function W:playerFrame(preMoved)
     local e,p=self.player,self.p
-    local canBomb=not self.forbidBomb and not self.dialog and not self.bomb and p.bombs>0 and p.respawn==0 and not(self.boss and self.boss.last)
-    if canBomb and e:GetKeyState(A.VK_BOMB)==A.KEY_PUSH then
+    if p.contactPoint and self.tick-p.contactPoint.tick>=6 then p.contactPoint=nil end
+    -- The successful bomb tick still runs Missed before SpellCard.
+    if self.jp201 then
+        playerScript(self)
+        if not preMoved then self:playerInput(self.keys,1)end
+    end
+    if self:canBomb() and e:GetKeyState(A.VK_BOMB)==A.KEY_PUSH then
+        self.drawState.reentryTick=nil
+        p.contactPoint=nil
+        -- 2.01 counts the successful X press as the last border tick.
+        if self.options.reference and not self.jp201 and p.death>0 then
+            e.m_nFlanBorderLifeUsedCount=e.m_nFlanBorderLifeUsedCount+1
+        end
         p.bombs=p.bombs-1;p.death=0;p.inv=max(p.inv,40)
         if self.boss and not self.boss.dying then self.boss.failed=true;self.boss.missPending=nil end
-        -- The spell callback runs before the player's key-reading coroutine.
-        -- Use the Shift state captured at the X press, even for sub-tick taps.
+        -- Preserve the Shift state captured when X was pressed.
         e.m_bFlanKeySlow=bit.band(self.keys,A.VK_SLOWMOVE)~=0
         e:SpellCard()
     end
@@ -764,7 +834,8 @@ function W:playerFrame()
         p.death=p.death-1
         if p.death==0 then
             self.misses=self.misses+1
-            p.respawn=60;p.inv=180;p.guard=120
+            p.respawn=60;p.guard=120
+            if not self.jp201 then p.inv=180 end
             -- During a miss the engine keeps sweeping ordinary bullets.
             -- A newly emitted shot must finish two ticks first. The last
             -- sweep runs on the return tick, before new fire becomes live.
@@ -780,12 +851,8 @@ function W:playerFrame()
         local o=self.bomb;o.targets={};B.frame(o);spell(self,o)
         if o.dead then B.final(o);self.bomb=nil end
     end
-    p.hit=0
-    self.pulseGrid=false
-    B.playerFrame(e,(p.death>0 or p.respawn>0)and 'Missed' or 'MainLoop')
-    self.pulseGrid=nil
+    if not self.jp201 then playerScript(self)end
     -- Danmakufu launches C from the previous complete player position.
-    -- Keep the current position for movement, all other shots and visuals.
     if not self.options.legacyOrb then e.orbX,e.orbY=p.x,p.y end
     if p.respawn==60 then p.lives=p.lives-1 end
 end
@@ -796,6 +863,25 @@ function W:revive()
     returnShip(self)
     self.score=0;self.points=0;self.graze=0;self:clearShots('erase')
     return true
+end
+-- The 64 probes still own damage and drops. Fill their gaps only behind
+-- the wavefront, reaching the nominal radius on the final pulse.
+function W:orbStep(x,y,i,life,radius,speed,count,interval)
+    if i>=life or math.fmod(i,interval)~=0 then return end
+    local edge=i+interval>=life and radius or max(0,i*speed-ceil(i*speed*math.pi/count)-1)
+    local waves=self.orbSweeps
+    if not waves then waves={};self.orbSweeps=waves end
+    waves[#waves+1]={x=x,y=y,r2=edge*edge}
+end
+local function sweepOrb(waves,o,tick)
+    if o.dead or o.resist or o.missFade or o.clearFrames then return end
+    for i=1,#waves do
+        local c=waves[i]
+        if d2(c.x,c.y,o.x,o.y)<=c.r2 then
+            o.dead=true;o.removedAt=tick
+            return
+        end
+    end
 end
 function W:stepCombat()
     self.impactShot=nil
@@ -813,7 +899,12 @@ function W:stepCombat()
         if o.dead then self.lookup[o.id]=nil end
     end
     B.compact(self.objects)
+    local cut=self.options.cutMissLaser and (self.p.respawn>0 or self.p.lives<=0)
     for _,o in ipairs(self.allies)do
+        if cut and o.laser and o.owner==self.player and not o.dead then
+            self.beamCutUsed=true
+            o.dead=true
+        end
         if not o.dead and not self.freezeShots then
             moveBullet(self,o)
             if not o.dead and o.delay<=0 then playerBullet(self,o)end
@@ -822,13 +913,14 @@ function W:stepCombat()
     end
     B.compact(self.allies)
     for _,e in ipairs(self.enemies)do
-        if self.p.hit>0 and self.p.inv<=0 and e.hp>0 then
+        if self.p.hit>0 and not self.protected and self.p.inv<=0 and e.hp>0 then
             for _,s in ipairs(e.circles)do
-                if circle(self.p.x,self.p.y,self.p.hit,s.x,s.y,s.r)then self:die()end
+                if circle(self.p.sampleX or self.p.x,self.p.sampleY or self.p.y,self.p.hit,s.x,s.y,s.r) and not dialogShield(self)then self:die()end
             end
         end
     end
     local list=self.shots
+    local waves=self.orbSweeps
     local sweeping=self.missClearUntil and self.tick>=self.missClearUntil-58
     if self.missClearUntil and self.tick>=self.missClearUntil then self.missClearUntil=nil end
     self.inShots=true
@@ -849,6 +941,7 @@ function W:stepCombat()
                 if o.script then B.delay(o)end
             else
                 local active=moveBullet(self,o)
+                if waves then sweepOrb(waves,o,self.tick)end
                 if active~=false and not o.dead and not o.missFade and not o.clearFrames and o.delay<=0 then enemyBullet(self,o)end
             end
         end
@@ -858,6 +951,7 @@ function W:stepCombat()
         end
     end
     self.inShots=nil
+    self.orbSweeps=nil
     B.compact(list)
     for _,o in ipairs(self.items)do
         o.t=o.t+1

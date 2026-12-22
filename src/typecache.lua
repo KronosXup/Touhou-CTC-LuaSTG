@@ -19,6 +19,7 @@ function M:__CreateTexTextCache(xs,cut,space,y,h,kerning,head,text)
    local g=language.glyph(ch,size)
    for i=1,7 do a[i][#a[i]+1]=g[i]end
  end
+ if language.ui and language.ui[text] then language.title(a) end
  local first=math.max(1,(self.CL_TT_ROM_AREA or 0)+1)
  for i=first,#self.m_aCLTTCBeUsed do
   if not self.m_aCLTTCBeUsed[i]then self.m_aCLTTCBeUsed[i]=true;self.m_aCLTTCValue[i]=a;return i-1 end

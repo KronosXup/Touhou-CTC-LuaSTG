@@ -219,20 +219,20 @@ function B.playerKeys(e,keys)
     e.m_bFlanKeyUser=Key.held(keys,Key.USER)
 end
 
--- The player callback launches the first shot immediately. Its tasks
--- then advance to the next script count in the same displayed frame.
--- Stage and enemy callbacks use the opposite order. Keep coroutine
--- deadlines relative to this clock, including waits longer than one.
+-- Keep a separate clock for the player. The legacy session primes its
+-- tasks once and injects the live keys before the callback.
 function B.playerFrame(e,event)
     if e.dead then return end
     local first=1
-    if e.age==0 then
+    if e.age==0 and not e.w.jp201 then
         B.tasks(e)
     else
         first=#e.tasks+1
     end
     e.age=e.age+1
-    B.playerKeys(e,e.w.keys)
+    -- In 2.01 MainLoop sees the previous key coroutine and the last
+    -- completed position. The tasks then poll this tick's physical keys.
+    if not e.w.jp201 or e.w.options.direct then B.playerKeys(e,e.w.keys)end
     e[event](e)
     -- Only first yields from the callback can resume this frame.
     -- Existing tasks, particularly delayed explosions, keep their deadlines.
@@ -242,6 +242,14 @@ end
 function B.frame(e,event)
     if e.dead then return end
     e.age=e.age+1
+    -- An enemy registers its circles before this tick's tasks change
+    -- its shadow mode, invulnerability or damage rates.
+    if e.w.jp201 and (e.kind=='script_enemy' or e.kind=='script_enemy_main') then
+        local f=e[event or 'MainLoop']
+        if f then f(e)end
+        if not e.dead then B.tasks(e)end
+        return
+    end
     B.tasks(e)
     if not e.dead then
         local f=e[event or 'MainLoop']
@@ -331,6 +339,8 @@ function A:SetCommonDataEx(name,k,v)
         self.seenHakurei=t[self.CL_CD_ITEM_HAKUREI]or 0
     end
 end
+function A:GetCommonData(k)return self:GetCommonDataDefaultEx('',k,'NoData')end
+function A:DeleteCommonData(k)self:DeleteCommonDataEx('',k)end
 function A:GetCommonDataDefault(k,d)return self:GetCommonDataDefaultEx('',k,d) end
 function A:GetCommonDataEx(name,k)return self:GetCommonDataDefaultEx(name,k,0)end
 function A:GetCommonDataDefaultEx(name,k,d)

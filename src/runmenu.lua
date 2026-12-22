@@ -18,6 +18,13 @@ local pause = {
     row('save', '保存 Replay 并退出', 'リプレイを保存して終了'),
     retry,
 }
+local practice = {
+    pause[1],
+    row('practice', '返回符卡选择', 'スペル選択に戻る'),
+    row('save', '保存 Replay 并返回选卡', 'リプレイを保存してスペル選択に戻る'),
+    title,
+    retry,
+}
 local cleared = { title, save, retry }
 local lost = { row('continue', '续关', 'Continueする'), quit, save }
 local noContinues = { retry, quit, save }
@@ -29,6 +36,7 @@ function M.rows(u)
     if u.scene == 'lost' then return u.world.continues < u.world.continueLimit and lost or noContinues end
     if u.scene == 'cleared' then return cleared end
     -- The pause menu also stays visible under the save confirmation.
+    if u.request and u.request.stage == 7 then return practice end
     return pause
 end
 

@@ -14,6 +14,32 @@ local R = { slots = 25 }
 local chunk = 1024
 local limit = 60 * 60 * 60 * 3
 local signature = 'CTCRPY1\0'
+-- Early web recordings combine short volleys with the original step order.
+local webTap = 'CTCRPY2\0'
+local jpSignature = 'CTCJ201\0'
+-- R2 records the state before the player's script and movement.
+local r2Signature = 'CTCJ2R2\0'
+-- R3 keeps that state layout and delays new top-level enemy scripts one frame.
+local actorSignature = 'CTCJ2R3\0'
+-- Both sampling modes store the contact position for the completed tick.
+local directSignature = 'CTCF001\0'
+local tapSignature = 'CTCF015\0'
+-- Shot length and pickup affect simulation independently.
+local pickupSignature = 'CTCF009\0'
+local pickupTapSignature = 'CTCF915\0'
+-- Earlier replays must retain their ReimuW0 timer handling.
+local duelSignature = 'CTCF916\0'
+local syncSignature = 'CTCF919\0'
+local reentrySignature = 'CTCF920\0'
+local directRules = {
+    [reentrySignature] = { enhancedPickup = true, shortVolley = true },
+    [directSignature] = {},
+    [tapSignature] = { shortVolley = true },
+    [pickupSignature] = { enhancedPickup = true },
+    [pickupTapSignature] = { enhancedPickup = true, shortVolley = true },
+    [duelSignature] = { enhancedPickup = true, shortVolley = true },
+    [syncSignature] = { enhancedPickup = true, shortVolley = true },
+}
 local Frame = ffi.typeof('struct { double x,y; uint32_t seed; uint16_t keys,pressed; }')
 local Block = ffi.typeof('$[?]', Frame)
 local Header = ffi.typeof([[
@@ -60,10 +86,9 @@ function R.directory(records)
     if records then return (records:match('^(.+[/\\])') or '') .. 'replay' end
 end
 
--- Five low bits describe display options. Only replays that actually
--- fired an orb require the revised projectile simulation. Older builds
--- reject the extra bit instead of silently playing a divergent run.
-local orbRules = 32
+-- The low five bits store display options. Mark gameplay changes only
+-- when used, so unrelated runs remain playable on earlier builds.
+local orbRules, dialogRules, previousContact = 32, 64, 128
 local options =
     { 'CONFIG_BGG', 'CONFIG_BGG_EFFECT', 'CONFIG_BGG_FOG', 'CONFIG_BGG_CLIP', 'CONFIG_FONT_PRERENDER' }
 local function first(stage) return stage < 0 and 1 or stage < 6 and stage + 1 or stage end
@@ -71,6 +96,10 @@ function R.begin(r, player, seed, config)
     local h = Header()
     ffi.copy(h.signature, signature, 8)
     h.seed, h.start, h.level, h.route, h.player, h.spell = seed, r.stage, r.level, r.route, player, r.spell
+    if r.scc then
+        -- All SCC scripts share a temporary game slot. Store the catalogue ID instead.
+        h.spell, h.level = r.scc.number - 1, r.scc.level
+    end
     h.lives, h.continues = config.CONFIG_PLAYER or 3, config.CONFIG_CONTINUE or 1
     for i, k in ipairs(options) do
         local v = config[k]
@@ -82,8 +111,10 @@ function R.begin(r, player, seed, config)
     return { h = h, blocks = {}, count = 0 }
 end
 
--- Movement has already been integrated at render frequency. A single key
--- mask cannot reconstruct a diagonal tap or a slow/fast switch within a tick.
+-- Legacy recordings store the already integrated position. CTCJ2R2 and
+-- CTCJ2R3 store the state before the tick and run the player callback
+-- before moving, so a volley sees the same position while recording and
+-- playing. CTCJ2R2 replays with its old same-frame enemy start.
 function R.push(t, w, keys, pressed)
     t.bytes = nil
     local n = t.count
@@ -132,18 +163,29 @@ end
 
 local function position(x, y) return x >= -4096 and x <= 4096 and y >= -4096 and y <= 4096 end
 local function parse(raw, size)
-    assert(raw and #raw == headerSize and raw:sub(1, 8) == signature)
+    assert(raw and #raw == headerSize)
+    local id = raw:sub(1, 8)
+    assert(id == signature or id == webTap or id == jpSignature or id == r2Signature or id == actorSignature or directRules[id])
     local h = Header()
     ffi.copy(h, raw, headerSize)
     assert(h.headerCRC == crc(raw:sub(1, crcOffset)))
+    if id == webTap then assert(h.settings < 128) end
     assert(h.count > 0 and h.count <= limit and size == headerSize + h.count * stride)
-    assert(h.player >= 1 and h.player <= 4 and h.level <= 3 and h.route <= 3 and h.spell < 388)
+    assert(h.player >= 1 and h.player <= 4 and h.route <= 3)
+    local card
+    if h.spell < 388 then
+        assert(h.level <= 3)
+    else
+        local cards = require('scc').cards
+        card = cards and cards[h.spell - 387]
+        -- R1.00 and R2.01 reuse the same numbers with different levels.
+        assert(h.start == 7 and card and card.number == h.spell + 1 and card.level == h.level)
+    end
     assert(h.start >= -1 and h.start <= 5 or h.start == 7 or h.start == 10 or h.start == 11)
     assert(
         h.lives >= 1
             and h.lives <= 7
             and h.continues <= 6
-            and h.settings < orbRules * 2
             and h.slow <= 1
             and h.clear <= 1
     )
@@ -159,6 +201,7 @@ local function parse(raw, size)
     end
     return {
         h = h,
+        scc = card,
         name = name,
         marks = marks,
         stage = marks[#marks].stage,
@@ -208,7 +251,26 @@ function R.prepare(t, w)
     if t.full or t.count == 0 then return false end
     h.date = os.time()
     if t.sealed then return true end
+    if w.options and w.options.direct then
+        local id
+        if w.beamContactSkipped then
+            id = reentrySignature
+        elseif (w.options.clearPlus and w.orbUsed) or w.beamCutUsed then
+            id = syncSignature
+        elseif w.fsdStartupHandled and w.options.enhancedPickup and w.options.shortVolley then
+            id = duelSignature
+        elseif w.options.enhancedPickup then
+            id = w.options.shortVolley and pickupTapSignature or pickupSignature
+        else
+            id = w.options.shortVolley and tapSignature or directSignature
+        end
+        ffi.copy(h.signature,id,8)
+    elseif w.options and w.options.reference then
+        ffi.copy(h.signature,w.jp201 and actorSignature or jpSignature,8)
+    end
     if w.orbUsed then h.settings = bit.bor(h.settings, orbRules) end
+    if w.dialogShieldUsed then h.settings = bit.bor(h.settings, dialogRules) end
+    if w.options.previousContact then h.settings = bit.bor(h.settings, previousContact) end
     h.count, h.slow = t.count, w.p.slow and 1 or 0
     h.x, h.y, h.score, h.misses = w.p.x, w.p.y, w.score, w.misses
     h.clear = w.ended == 'clear' and 1 or 0
@@ -250,6 +312,8 @@ end
 -- follow the viewer. The starting resources and stage options follow the run.
 function R.options(tape, user, testing)
     local h = tape.h
+    local id = ffi.string(h.signature, 8)
+    local rules = directRules[id]
     local config = {
         CONFIG_BGM = user.CONFIG_BGM,
         CONFIG_SE = user.CONFIG_SE,
@@ -264,11 +328,24 @@ function R.options(tape, user, testing)
         stage = h.start,
         level = h.level,
         route = h.route,
-        spell = h.spell,
+        spell = tape.scc and 0 or h.spell,
+        scc = tape.scc,
         player = h.player,
         storage = { config = config },
         testing = testing,
+        reference = id ~= signature and id ~= webTap,
+        direct = rules ~= nil,
+        enhancedPickup = rules and rules.enhancedPickup or false,
+        shortVolley = id == webTap or (rules and rules.shortVolley) or false,
+        legacyFSD = id ~= duelSignature and id ~= syncSignature and id ~= reentrySignature,
+        clearPlus = id == syncSignature or id == reentrySignature,
+        cutMissLaser = id == syncSignature or id == reentrySignature,
+        fixReentry = id == reentrySignature,
+        firstReference = id == jpSignature,
+        legacySpawn = id == r2Signature,
         legacyOrb = bit.band(h.settings, orbRules) == 0,
+        legacyDialogHits = bit.band(h.settings, dialogRules) == 0,
+        previousContact = bit.band(h.settings, previousContact) ~= 0,
     }
 end
 
@@ -277,7 +354,7 @@ function R.step(tape, w)
     if w.ended or w.tick >= h.count then return 'error' end
     local f = tape.frames[w.tick]
     w.p.x, w.p.y, w.seed, w.p.slow = f.x, f.y, f.seed, f.keys >= slowFlag
-    w:step(bit.band(f.keys, Key.GAMEPLAY), true, f.pressed)
+    w:step(bit.band(f.keys, Key.GAMEPLAY), w.options.direct or not w.jp201, f.pressed)
     if w.tick < h.count and w.ended then return 'error' end
     if w.tick == h.count then
         -- The pause can interrupt the interval *after* the last whole tick.

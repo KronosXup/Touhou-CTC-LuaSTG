@@ -19,11 +19,15 @@ local function retryRow(index)
     return index
 end
 
-function M.spellResult(s)
+function M.spellResult(s, noReplay)
     local source = s.m_aCLTTCValue
     local base = s.CL_TTHBASE_BOOLEAN_YESNO
-    local save = s:CreateTexText32Cache('Save Replay')
-    local rows = s:AddTexTextHandleList({ source[base + 2], source[base + 1], source[save + 1] })
+    local labels = { source[base + 2], source[base + 1] }
+    if not noReplay then
+        local save = s:CreateTexText32Cache('Save Replay')
+        labels[3] = source[save + 1]
+    end
+    local rows = s:AddTexTextHandleList(labels)
     local draw, moveCursor, key = s.__DrawMenu, s.MoveMenuCursorTHC, s.GetKeyStateEx
     s.m_nSpellPracticeMenuRetry = 1
     s.GetKeyStateEx = function(e, k)
@@ -39,11 +43,11 @@ function M.spellResult(s)
         if count ~= 2 or e.m_nSpellPracticeRetryTime < 0 then return moveCursor(e, cursor, count, locks) end
         -- Simultaneous Z and direction confirm the currently visible row.
         if e:GetKeyState(e.VK_SHOT) == e.KEY_PUSH then return cursor end
-        return retryRow(moveCursor(e, retryRow(cursor), 3, locks))
+        return retryRow(moveCursor(e, retryRow(cursor), #labels, locks))
     end
     s.__DrawMenu = function(e, id, x, y, bx, by, dx, dy, dk, k, start, desc, count, cursor, ...)
         if start == base and e.m_nSpellPracticeRetryTime >= 0 then
-            start, count, cursor = rows, 3, retryRow(cursor)
+            start, count, cursor = rows, #labels, retryRow(cursor)
         end
         return draw(e, id, x, y, bx, by, dx, dy, dk, k, start, desc, count, cursor, ...)
     end
@@ -67,6 +71,7 @@ function M.openSave(u)
         return
     end
     u.replayMenu = { origin = u.scene, slot = 1, yes = false, name = R.lastName(u.storage) }
+    u.replayMenu.toCards = u.scene == 'pause' and u.request.stage == 7
     if u.scene == 'play' and u.audio then u.audio.pause(true) end
     u.scene = 'replay'
     if u.replayMenu.origin == 'pause' then
@@ -242,7 +247,7 @@ local function leaveSlots(u, m)
         -- After a write error the run is still recoverable, even from Pause.
         if m.failed or m.origin ~= 'pause' then return cancelSave(u) end
         u:transition()
-        u:enter()
+        u:enter(nil, m.toCards)
     else
         u.scene = 'title'
         u.replayMenu = nil

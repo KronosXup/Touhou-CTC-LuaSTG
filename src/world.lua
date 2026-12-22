@@ -22,6 +22,8 @@ function W:random()
 end
 function W.new(opts)
     local o=opts or {}
+    if o.direct then o.previousContact=false
+    elseif o.reference then o.previousContact=true end
     local w=setmetatable({tick=0,oldkeys=0,keys=0,keysHeld=0,seed=o.seed or 897201,
         nextID=0,enemies={},scripts={},objects={},lookup={},shots={},allies={},items={},flares={},queue={},
         data={},storage=o.storage or {},score=0,graze=0,points=0,effects={},nextExtend=100,
@@ -31,6 +33,15 @@ function W.new(opts)
         trace=o.trace,audio=o.audio,graphics=o.graphics,options=o,drawState={},music=0,slow=0,stop=0},W)
     w.p={x=224,y=400,high=3.9,low=1.7,lives=3,bombs=3,inv=0,death=0,respawn=0,hit=.5,graze=40,
          autoLine=128,grace=16,shots=true,focus=0}
+    -- Replays made by the first comparison build keep its actor ordering.
+    w.jp201=o.reference and o.stage~=nil and not o.firstReference
+    -- 2.01 starts a newly spawned top-level enemy's script on the next
+    -- frame. The R2 recording signature keeps its original same-frame start.
+    w.deferSpawn=w.jp201 and not o.legacySpawn
+    if o.scc then
+        w.sccSelection=w.storage.selection or {}
+        w.storage={config=W.copy(w.storage.config)}
+    end
     w.storage.result=w.storage.result or W.copy(defResult)
     w.storage.config=w.storage.config or {}
     if o.stage~=nil then
@@ -40,8 +51,18 @@ function W.new(opts)
         w.storage.result=t
     end
     w.stage=B.new(w,'script/thc/thc.dnh','',224,240)
+    if o.scc then require('scc').stage(w,o.scc) end
     w.stage:Initialize()
+    if w.jp201 and o.scc then
+        w.loadingSCC=true
+        w.stage:SetCommonDataEx(w.stage.FLAN_CDNS,w.stage.FLAN_CD_PLAYER_POWER_ENABLE,false)
+    end
     w.player=B.new(w,'player/thc_marisa/'..w.playerNo..'.dnh','',w.p.x,w.p.y)
+    if w.loadingSCC then
+        -- In SCC the player owns the slow-key timer. It stops with the
+        -- player while time is frozen, even if the stage keeps running.
+        w.player:__SetSlowKeyStateDelayLoop()
+    end
     w.player:Initialize()
     return w
 end
@@ -85,6 +106,7 @@ function W:enemy(path,sub,x,y,s,a,arg,parent,boss,seq,pos)
     e.sequence=seq;e.seqpos=pos
     self:id(e);self.enemies[#self.enemies+1]=e
     if boss then
+        if self.sccID then require('scc').boss(e) end
         self.boss=e;e.marker=true;startLife(self,e)
         if self.trace then self:trace('boss',path)end
     end
@@ -121,6 +143,7 @@ function W:damage(o,d,bomb)
     local rate=bomb and o.brate or o.rate
     if rate~=0 then
         o.hp=max(0,o.hp-d*rate);o.hitCount=o.hitCount+1;o.flash=2
+        if self.jp201 and not bomb then o.hp=single(o.hp)end
         if o.hp==0 then o.killedByPlayer=true end
         -- FLAN already plays damage00/01 at its own cadence through
         -- __PlayDamageSELoop. Only standalone actors lack that hook.
@@ -132,7 +155,11 @@ function W:damage(o,d,bomb)
     -- m_19 fairies are shielded by twelve shadows while Shift is up.
     if o.parent then
         local pr=bomb and o.parentBombRate or o.parentRate
-        if pr and pr>0 then self:damage(o.parent,d*pr,bomb)end
+        -- Before a delayed rate is installed, 2.01 still counts the hit
+        -- on the parent (zero damage). R2 recordings keep the old skip.
+        if self.jp201 and not bomb and pr==nil and not self.options.legacySpawn then pr=0 end
+        -- A zero-rate shadow still forwards a hit to its parent.
+        if pr and (pr>0 or self.jp201 and not bomb) then self:damage(o.parent,d*pr,bomb)end
     end
 end
 function W:finishEnemy(e)
@@ -155,7 +182,14 @@ function W:finishEnemy(e)
         end
         if e.isBoss then
             local lastPhase=not e.sequence or not e.sequence[(e.seqpos or 1)+1]
-            if lastPhase and not e.vanished and not e.m_bDemo and not e.m_bSpellPractice and e.lifeEnd==0 then
+            local practiceClear=e.m_bSpellPractice and lastPhase and not e.vanished
+                and not e.m_bDemo and e.lifeEnd==0 and not e.failed and not e.failLast
+                and (e.captured or e.timeout)
+            if practiceClear then
+                -- Survival cards reach zero on a successful capture.
+                local burst=self:burst(e.x,e.y,20,53,11)
+                if e.captured then e.exitBurst=burst end
+            elseif lastPhase and not e.vanished and not e.m_bDemo and not e.m_bSpellPractice and e.lifeEnd==0 then
                 e.exitBurst=self:burst(e.x,e.y,16,61,9)
             elseif not lastPhase and not e.vanished and not e.m_bDemo and e.bonus<=0 and e.maxhp and e.maxhp>1 then
                 -- The 2.01 intermission ring is already expanding on the
@@ -326,14 +360,49 @@ function W:enemyFrame(e)
     end
     if e.dead or e.hp<=0 then self:finishEnemy(e)end
 end
+-- 2.01 keeps the fractional coordinate at the edge by moving back
+-- a pixel at a time. Round the final step across a power of two as well.
+local function edge(v,lo,hi)
+    v=single(v)
+    if v<lo-32 or v>hi+32 then return clamped(v,lo,hi)end
+    while v<lo do v=single(v+1)end
+    while v>hi do v=single(v-1)end
+    return v
+end
 function W:playerInput(keys,span)
     local p=self.p
     local slow=Key.held(keys,Key.SLOW)
     p.slow=slow
-    if p.death>0 or p.respawn>0 or self.freezePlayer or not self.stage.m_bResume then return end
+    if p.death>0 or p.respawn>0 or self.freezePlayer or self.loadingSCC or not self.stage.m_bResume then return end
+    if self.options.direct then
+        if self.resumePlayer then return end
+        local dx,dy=Key.flight(keys)
+        local step=(slow and p.low or p.high)*span
+        if dx~=0 and dy~=0 then step=step*.7071067811865476 end
+        p.x=clamped(p.x+dx*step,44,404)
+        p.y=clamped(p.y+dy*step,32,448)
+        return
+    end
+    if self.options.reference then
+        local dx=Key.held(keys,Key.RIGHT) and 1 or Key.held(keys,Key.LEFT) and -1 or 0
+        local dy=Key.held(keys,Key.DOWN) and 1 or Key.held(keys,Key.UP) and -1 or 0
+        local speed=single(slow and p.low or p.high)
+        if dx~=0 and dy~=0 then speed=single(speed/single(1.414))end
+        p.x=edge(p.x+speed*dx,44,404)
+        p.y=edge(p.y+speed*dy,32,448)
+        return
+    end
     local dx,dy=Key.axes(keys)
     local v=(slow and p.low or p.high)*span*((dx~=0 and dy~=0)and .7071067811865476 or 1)
     p.x=clamped(p.x+v*dx,44,404);p.y=clamped(p.y+v*dy,32,448)
+end
+local function advancePlayer(w,preMoved)
+    local p=w.p
+    if (w.freezePlayer or w.loadingSCC or w.resumePlayer) and p.death<=0 and p.respawn<=0 then
+        w.resumePlayer=nil
+        B.delay(w.player)
+        if w.bomb then B.delay(w.bomb)end
+    else w:playerFrame(preMoved)end
 end
 function W:step(keys,preMoved,pushed)
     self.feedback=nil
@@ -341,9 +410,18 @@ function W:step(keys,preMoved,pushed)
     self.tick=self.tick+1;self.oldkeys,self.keys=bit.band(self.keys,bit.bnot(pushed or 0)),keys or 0
     if self.blur and self.tick>=self.blur.finish then self.blur=nil end
     local p=self.p
-    if not preMoved then self:playerInput(self.keys,1)end
-    if p.inv>0 then p.inv=p.inv-1 end
-    p.focus=p.slow and min(1,p.focus+.05)or 0
+    if not preMoved and (self.options.direct or not self.jp201) then
+        self:playerInput(self.keys,1)
+        preMoved=true
+    end
+    -- Native contacts use the invulnerability at registration. A counter
+    -- which reaches zero during this tick still protects this intersection.
+    self.protected=self.jp201 and p.inv>0
+    if p.inv>0 and (not self.jp201 or p.lives>0)then p.inv=p.inv-1 end
+    -- In normal play the player callback precedes the stage. The SCC
+    -- adapter boots the player as the stage finishes loading instead.
+    local playerFirst=self.jp201 and not self.sccID
+    if playerFirst then advancePlayer(self,preMoved)end
     self.spawnWindow=true
     B.frame(self.stage)
     local d=self.dialog
@@ -351,15 +429,14 @@ function W:step(keys,preMoved,pushed)
         B.tasks(d)
         if d.dead or #d.tasks==0 then B.final(d);self.dialog=nil end
     end
-    if self.freezePlayer and p.death<=0 and p.respawn<=0 then
-        B.delay(self.player)
-        if self.bomb then B.delay(self.bomb)end
-    else self:playerFrame()end
+    if not playerFirst then advancePlayer(self,preMoved)end
+    p.focus=p.slow and min(1,p.focus+.05)or 0
     if not self.freezeEnemies then
         local enemies=self.enemies
         local initial=#enemies
         for i,e in ipairs(enemies)do
-            if i<=initial or e.parent then self:enemyFrame(e)end
+            local defer=self.deferSpawn and e.born==self.tick and not e.parent and not e.isBoss
+            if (i<=initial or e.parent) and not defer then self:enemyFrame(e)end
         end
         B.compact(enemies)
     end
@@ -372,9 +449,15 @@ function W:step(keys,preMoved,pushed)
         s:SetCommonDataEx(s.FLAN_CDNS,s.FLAN_CD_BOSS_EVENT_ENABLE,false)
     end
     self:stepCombat()
+    -- The original registers its intersection circle before the next move.
+    if self.options.previousContact then p.sampleX,p.sampleY=p.x,p.y end
     -- Freeze on the call tick and for the next n complete frames.
     if self.stop>0 and self.tick>self.stopAt then self.stop=self.stop-1
-        if self.stop<=0 then self.freezeBG=false;self.freezePlayer=false;self.freezeShots=false end
+        if self.stop<=0 then
+            -- Shots advance on release; the player resumes one tick later.
+            self.resumePlayer=self.jp201 and self.freezePlayer
+            self.freezeBG=false;self.freezePlayer=false;self.freezeShots=false
+        end
     end
     if self.award then self.award.t=self.award.t+1;if self.award.t>=120 then self.award=nil end end
 end
@@ -512,6 +595,9 @@ function A:EnumEnemyEnd()return #self.w.enemies end
 function A:EnumEnemyGetID(i)local o=self.w.enemies[i+1];return o and o.id or -1 end
 function A:GetEnemyInfoDefault(i,k,d)
     local e=self.w.lookup[i];if not e or e.dead then return d end
+    if self.w.jp201 and self.kind=='script_player_main' and e.drawX then
+        return k==A.ENEMY_X and e.drawX or e.drawY
+    end
     return k==A.ENEMY_X and e.x or e.y
 end
 function A:CreateEnemyFromFile(f,x,y,v,a,arg)return self.w:enemy(f,'',x,y,v,a,arg,nil,false) end
@@ -525,8 +611,10 @@ function A:GetTimer()return self.limit>=0 and floor(self.limit/60)or 99 end
 function A:IsTimeOut()return self.timeout or false end
 function A:LastSpell()self.last=true end
 function A:SetDurableSpellCard()self.durable=true end
+function A:MagicCircle(show)self.magicCircle=B.truth(show)end
 function A:SetScore(v)
     self.bonus=v;self.bonusAt=self.age
+    self:MagicCircle(true)
     if self.isBoss and v>0 then self.w:sound('@spell')end
 end
 function A:GotSpellCardBonus()return self.captured or false end

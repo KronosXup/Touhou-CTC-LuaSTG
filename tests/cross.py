@@ -23,6 +23,7 @@ def arguments():
     p.add_argument("output", type=Path, help="New directory for per-case results")
     p.add_argument("--mode", choices=MODES, nargs="+", default=MODES)
     p.add_argument("--lang", choices=["ja", "zh"], default="ja")
+    p.add_argument("--legacy-input", action="store_true", help="Record with the pre-F9 input rules")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--luajit", default="luajit")
     p.add_argument("--one", type=int, metavar="N", help="Only spell N (1..388), all four ships")
@@ -97,6 +98,8 @@ def run(args, entry):
         path.open("x", encoding="utf-8") as f,
     ):
         env = environment(d, args.lang, risk)
+        if not args.legacy_input:
+            env["CTC_TAPE_F9"] = "1"
         for operation, base in [("record", args.record), ("play", args.play)]:
             try:
                 subprocess.run(

@@ -116,9 +116,123 @@ function R.bullet(w,b,part)
     end
     pic(atlas,x,y,l,t,sw,sh,a,angle,1,1,color,mode)
 end
-local function effects(w,layer)
-    for _,o in ipairs(w.objects)do if o.layer==layer and not o.dead and #o.vertex>2 then R.effect(o)end end
+
+-- Keep the gauge's own tint underneath the brief blue pulse.
+local function reentryColor(d)
+    return R.rgba(d.a,(d.cr or 255)*88/255,(d.cg or 255)*100/255,d.cb or 255)
 end
+
+local function returningShip(w)
+    local left=w.p.respawn
+    if left>30 then return end
+    local p=w.player
+    if not p.IMAGE_DOT_MARISA or not p.PLAYER_DOT_ANIMATION then return end
+    local v=floor(p.m_nFlanCount/p.PLAYER_DOT_ANIMATION)%3*64
+    local u=(31-left)/31
+    local sx,sy=u,1+1.65*(1-u)
+    local a=64+191*u
+    pic(p.IMAGE_DOT_MARISA,224,400,0,v,64,64,a,0,sx,sy)
+    local light=235*(1-u)
+    pic(p.IMAGE_DOT_MARISA,224,400,0,v,64,64,light,0,sx,sy,R.rgb(light,0xffe1ea),A.ADD)
+end
+
+local function drawBlueFrame(self,x,y)
+    local d=self.draw
+    if d.file~=self.IMAGE_DOT_MARISA or (d.a or 255)<255 or d.mode==A.ADD then
+        return R.graphic(self,x,y)
+    end
+    pic(d.file,x,y,d.l,d.t,d.r-d.l,d.b-d.t,d.a,d.rz,d.sx,d.sy,reentryColor(d),d.mode,d.rx,d.ry)
+end
+
+local function drawProtected(player,elapsed)
+    if elapsed%3~=2 then return player:DrawLoop()end
+    local q=setmetatable({draw={},DrawGraphic=drawBlueFrame},{__index=player})
+    q:DrawLoop()
+end
+
+local function borderGhost(w)
+    local p,ship=w.player,w.p
+    if not p.DrawDotMarisa then return end
+    local function draw(q)
+        local d=q.draw
+        local x,y=ship.x,ship.y
+        if d.file~=p.IMAGE_DOT_MARISA then return end
+        pic(d.file,x,y,d.l,d.t,64,64,166,0,1,1,R.rgb(166,0xff8d9d))
+        pic(d.file,x,y,d.l,d.t,64,64,82,0,1,1,R.rgb(82,0xff323f),A.ADD)
+        q.DrawGraphic=function()end
+    end
+    local q=setmetatable({draw={},DrawGraphic=draw},{__index=p})
+    q:DrawDotMarisa()
+end
+
+local function effects(w,layer,visible)
+    for _,o in ipairs(w.objects)do
+        if o.layer==layer and not o.dead and #o.vertex>2 then
+            if layer==3 and o.owner==w.player and o.texture and o.texture==w.player.IMAGE_DOT_MARISA then
+                if visible then
+                    local from=w.drawState.optionOrigin
+                    if from then R.effect(o,w.p.x+(o.x-from.x),w.p.y+(o.y-from.y))
+                    else R.effect(o)end
+                end
+            else R.effect(o)end
+        end
+    end
+end
+
+local letters={}
+do
+    local width=0
+    for ch in ('Border of Life'):gmatch('.')do
+        local _,u,v,w,h,k=unpack(language.glyph(ch,48))
+        local advance=ch==' ' and 17 or w-k+3
+        if u>=0 then letters[#letters+1]={u,v,w,h,width+advance*.5}end
+        width=width+advance
+    end
+    for _,c in ipairs(letters)do c[5]=(c[5]/width-.5)*138 end
+end
+
+local function deathBorder(p)
+    local life=max(1,p.grace or p.death)
+    local remain=(p.death-1)/max(11,life-1)
+    local radius=9+72*remain
+    local turn=-19+(life-p.death)*1.45
+    local cx,cy=p.x,p.y
+    local shock='lib/thccl/image/other/shock_alpha.png'
+    local power=min(1,max(0,(radius-27)/21))
+    local shade=(radius+6+power*2)/120
+    pic(shock,cx,cy,0,0,256,256,166,turn,shade,shade,R.rgb(166,0x730419))
+    local glow=(radius+3)/120
+    local brightness=232-144*power
+    pic(shock,cx,cy,0,0,256,256,brightness,turn,glow,glow,R.rgb(brightness,0xff2632),A.ADD)
+    local edge=(radius+3+power*3)/54
+    pic(R.system,cx,cy,0,384,128,128,94,-turn,edge,edge,R.rgb(94,0xff4a47),A.ADD)
+    local scale=radius*.0074
+    if power<=0 then return end
+    local color=R.rgb(247*power,0xff6f66)
+    for side=0,180,180 do
+        local offset=turn+side
+        for _,c in ipairs(letters)do
+            local angle=offset+c[5]
+            local a=math.rad(angle)
+            pic('lib/thccl/image/font/font.png',cx+radius*math.sin(a),cy-radius*math.cos(a),
+                c[1],c[2],c[3],c[4],247*power,angle,scale,scale,color,A.ADD)
+        end
+        local size=.22+radius*.004
+        for k=-3,3 do
+            local step=offset+k*6
+            local a=math.rad(step)
+            local x,y=cx+radius*math.cos(a),cy+radius*math.sin(a)
+            local light=power*(119-27*abs(k))
+            pic('builtin/shot.png',x,y,1,223,32,32,light,step,size*1.7,size*2.2,R.rgb(light,0xff1125),A.ADD)
+            if k==0 then
+                local core=R.rgb(165*power,0xff8166)
+                pic('builtin/shot.png',x,y,1,223,32,32,165*power,step,size*.4,size*2.7,core,A.ADD)
+                pic('builtin/shot.png',x,y,1,223,32,32,165*power,step,size*1.4,size*.38,core,A.ADD)
+            end
+        end
+    end
+end
+
 -- Isolate the cosmetic angles from the gameplay random stream.
 -- The direction of a given mote is fixed across redraws and pauses.
 local directions={}
@@ -216,6 +330,25 @@ local function flare(f)
             pic(hit,f.x,f.y,0,0,64,64,255*(1-t*t),i*48+angle+32*t,k,k*(.2+.12*i),nil,A.ADD)
         end
         pic(hit,f.x,f.y,64,0,64,64,a*.85,0,size*.7,size*.7,nil,A.ADD)
+    elseif f.typ==11 then
+        local age=f.t-1
+        local fade=(1-.31*min(1,age/26))*min(1,max(0,(56-age)/16))
+        for i=0,8 do
+            local elapsed=age-1-2.6*i
+            if elapsed>0 then
+                local k=elapsed*f.r/30
+                local turn=(angle+71*i)%180
+                local squash=.09+.23*(i%2)+.42*((angle+37*i)%100)/100
+                local alpha=255*fade*max(0,1-(elapsed/44)^2)
+                pic(hit,f.x,f.y,0,0,64,64,alpha,turn,k,k*squash,nil,A.ADD)
+            end
+        end
+        -- The central flash expands after the thin outer rings.
+        local bloom=min(1,(age-12)/17)*fade
+        if bloom>0 then
+            local size=(age-11)*.155
+            pic(hit,f.x,f.y,64,0,64,64,186*bloom,0,size,size,nil,A.ADD)
+        end
     end
 end
 local function bar(x,width)
@@ -409,36 +542,40 @@ function S.world(w,hideRetry)
     end
     local flash=w.feedback
     local hidden=w.spellHit and w.tick-w.spellHit.tick<60
-    if not hidden and (w.p.inv>0 and w.p.lives>0 and w.p.respawn<=0 and w.p.death<=0 and not w.dialog and w.status or flash and flash.guard)then
+    local born=w.drawState.reentryTick
+    local returning=w.p.respawn>0 and w.p.lives>0 and w.status and w.renderFrame and not hidden
+    -- The final collision is protected even though inv has just reached zero.
+    local protected=born and w.tick-born<120 and (w.p.inv>0 or w.protected)
+        and not w.bomb and not (flash and flash.guard)
+    if not hidden and not protected and (w.p.inv>0 and w.p.lives>0 and w.p.respawn<=0 and w.p.death<=0 and not w.dialog and w.status or flash and flash.guard)then
         local f=flash and flash.guard and 1 or min(1,w.p.inv/max(1,w.p.guard or 180))
         pic(R.system,w.p.x,w.p.y,0,384,128,128,234,-w.tick*2,f,f,R.rgb(234,0xff8b8b),A.ADD)
     end
     -- The scripted ornament, gauge and player sprite go out together.
-    -- The two options are independent effect objects and stay on the field.
     local ship=w.p
     local visible=not hidden and (ship.death<=0 and ship.respawn<=0 or flash and flash.guard) and ship.lives>0
-    if visible and p.DrawLoop then p:DrawLoop()end
+    if returning then
+        returningShip(w)
+    elseif visible and p.DrawLoop then
+        if protected then drawProtected(p,w.tick-born) else p:DrawLoop()end
+    end
     if flash then
         for _,o in ipairs(flash.objects)do if not o.dead and #o.vertex>2 then R.effect(o)end end
     end
     if w.bomb and w.bomb.DrawLoop then w.bomb:DrawLoop()end
-    effects(w,3)
+    effects(w,3,visible)
     for _,o in ipairs(w.items)do
         local n=o.kind==A.ITEM_1UP and 0 or o.kind==A.ITEM_BOMB and 1 or 3
         if n==3 then pic('img/item.png',o.x,o.y,21,21,12,12)
         else pic('img/item.png',o.x,o.y,n*18,0,16,16)end
     end
-    if w.boss and (not w.boss.postEnd or w.boss.exitBurst)then R.spellClock(w.boss)end
+    if w.boss and w.boss.magicCircle~=false and (not w.boss.postEnd or w.boss.exitBurst)then
+        R.spellClock(w.boss)
+    end
     effects(w,4)
     -- The original draws the player's fire over bomb light and stars.
     for _,b in ipairs(w.allies)do R.bullet(w,b)end
     if flash then for _,b in ipairs(flash.allies)do R.bullet(flash,b,flash.elapsed)end end
-    if w.status and visible then
-        local strength=ship.slow and 1 or ship.focus
-        if strength>0 then
-            pic('builtin/shot.png',ship.x,ship.y,1,94,20,20,min(255,510*strength),0,.55*strength,.55*strength)
-        end
-    end
     local shots=w.blur and w.blur.kind==A.SHOT
     local paint=not shots or R.beginTrail(w)
     if paint then
@@ -459,6 +596,24 @@ function S.world(w,hideRetry)
     if shots then R.endTrail(w,paint)end
     effects(w,5)
     if all then R.endTrail(w,true)end
+    -- Keep the cue out of bullet trails. A subframe X preview already shows the ship.
+    if not visible and not hidden and ship.death>0 and ship.lives>0 and w.canBomb and w:canBomb()then
+        borderGhost(w)
+        deathBorder(ship)
+    end
+    if w.status and (visible or returning) then
+        local strength=ship.slow and 1 or ship.focus
+        if strength>0 then
+            local x,y=ship.x,ship.y
+            if returning then
+                x,y=224,400
+                if p.IMAGE_CL_CIRCLE_BORDER and (p.m_nAlphaBorder or 0)>0 then
+                    pic(p.IMAGE_CL_CIRCLE_BORDER,x,y,0,0,64,64,p.m_nAlphaBorder,p.m_nFlanCount*2,1,1)
+                end
+            end
+            pic('art/focus.png',x,y,27,27,10,10,min(255,510*strength),0,strength,strength)
+        end
+    end
     if w.status then bossInfo(w)end
     effects(w,6)
     if not (hideRetry and (s.m_nSpellPracticeRetryTime or -1)>=0)then s:DrawTopObject()end
@@ -466,6 +621,14 @@ function S.world(w,hideRetry)
     effects(w,7)
     reward(w)
     failedSpell(w)
+    -- The ship can move under a failed spell. Keep its last point at contact.
+    local point=ship.contactPoint
+    if point and w.status and not (flash and flash.guard) then
+        local age=w.tick-point.tick
+        if age>=0 and age<6 then
+            pic('art/focus.png',point.x,point.y,27,27,10,10,min(255,64*(6-age)),0,1,1)
+        end
+    end
     R.clip(false)
     if w.renderFrame then
         -- Changing a perspective projection can reset the GPU scissor rectangle.

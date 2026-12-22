@@ -3,6 +3,7 @@
 local R,T=require('gfx'),require('text')
 local lang=require('language')
 local P=require('spellmenu')
+local SCC=require('scc')
 local menu=lang.table('tth_menu').TEX_TEXT_CACHE
 local min,max,floor=math.min,math.max,math.floor
 local pale,gold,light,muted=0xffefda,0xfff6a0,0xfffbf4,0xe5cedc
@@ -54,6 +55,7 @@ local function pointed(x,y,a,clock)
     R.pic('builtin/shot.png',x,y,376,133,32,30,a,clock*1.8,.53,.53)
 end
 local function stageName(st)
+    if st.label=='SCC' then return 'Another LW' end
     return st.label=='LW' and 'Last Word' or 'Stage '..st.label
 end
 local function range(count,current,rows)
@@ -123,6 +125,10 @@ local function drawStages(u,p,s,k)
         center(tostring(st.total),409,y,24,-2,a,c,.91)
     end
     line(20,423,411,170*k)
+    if SCC.cards then
+        T.print('C   Another LW',34,445,16,-1,255*k,gold)
+        T.print('SCC R'..SCC.version,331,445,16,-1,220*k,pale)
+    end
     center(('%02d/%02d'):format(p.stage,#p.stages),221,445,16,-1,220*k,pale)
 end
 local function details(p,s,st,g,j,y,k,clock)
@@ -166,10 +172,28 @@ local function singleList(u,p,s,st,k)
             R.fill(17,y-12,414,40,125*k,0x58132b)
             pointed(25,y,255*k,u.clock)
         end
-        T.print(('No.%03d'):format(row.id+1),focus and 46 or 36,y,16,-1,a,c)
+        local extra=row.scc
+        T.print(('No.%03d'):format(extra and extra.number or row.id+1),focus and 46 or 36,y,16,-1,a,c)
         if row.open then
-            label(s.CL_TTHBASE_SPELL_NAME+row.id,110,y,312,a,c)
-            label(s.CL_TTHBASE_BOSS_NAME_JAPANESE+group.actor,41,y+17,157,a,muted,.92)
+            if extra then
+                local scale=min(1,312/extra.width)
+                T.ttc(extra.bitmap,110+extra.bitmap[4][1]*scale*.5,y,-2,a,c,scale)
+                local first=s.CL_TTHBASE_BOSS_NAME_JAPANESE+extra.actors[1]
+                if extra.actors[2] then
+                    local second=s.CL_TTHBASE_BOSS_NAME_JAPANESE+extra.actors[2]
+                    local left,right=extent(first,-2),extent(second,-2)
+                    local scale=min(.92,141/(left+right))
+                    local x=41+left*scale
+                    label(first,41,y+17,157,a,muted,scale)
+                    T.print('+',x+8,y+17,16,-1,a,muted,.86)
+                    label(second,x+16,y+17,157,a,muted,scale)
+                else
+                    label(first,41,y+17,157,a,muted,.92)
+                end
+            else
+                label(s.CL_TTHBASE_SPELL_NAME+row.id,110,y,312,a,c)
+                label(s.CL_TTHBASE_BOSS_NAME_JAPANESE+group.actor,41,y+17,157,a,muted,.92)
+            end
             T.print(('Hi %010d'):format(row.score),215,y+17,16,-1,a,muted,.93)
             local rec=('%d/%d'):format(row.got,row.tried)
             local fit=min(.91,88/T.width(rec,16,-1))
@@ -178,7 +202,7 @@ local function singleList(u,p,s,st,k)
     end
 end
 local function drawCards(u,p,s,k)
-    local st=p.stages[p.stage]
+    local st=P.current(p)
     local group=st.groups[p.card]
     local first,last=range(#st.groups,p.card,7)
     T.print(stageName(st),30,83,24,-2,250*k,gold)
@@ -208,7 +232,14 @@ local function drawCards(u,p,s,k)
     end
     local row=P.row(p)
     line(20,369,412,185*k)
-    if row and row.open and (s.m_anMenuSpellRelease[row.id+1]or 0)>=s.CL_SPELL_HISTORY_RELEASE_LEVEL_COMMENT then
+    if row and row.scc then
+        local y=389
+        for text in row.scc.description:gmatch('[^\n]+') do
+            local scale=min(1,395/T.width(text,16,-1))
+            T.print(text,32,y,16,-1,255*k,pale,scale)
+            y=y+22
+        end
+    elseif row and row.open and (s.m_anMenuSpellRelease[row.id+1]or 0)>=s.CL_SPELL_HISTORY_RELEASE_LEVEL_COMMENT then
         local id=s.CL_TTHBASE_SPELL_DESCRIPTION+row.id
         local _,lines=extent(id,-1)
         label(id,23,389,411,255*k,pale,min(1,82/(max(1,lines)*22)),-1)

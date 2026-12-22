@@ -52,13 +52,19 @@ local function display(newMode)
 end
 function GameInit()
     require('savefile').prepare()
-    L.SetTitle((require('language').zh and '东方梦终剧' or '東方夢終劇')..' ～ Concealed the Conclusion  [R2.4.4-opt2.1]'..(software and ' (CPU)' or ''))
-    print('CTC build 20261217-R2.4.4-opt2.1')
+    local zh=require('language').zh
+    L.SetTitle((zh and '东方梦终剧' or '東方夢終劇')..' ～ Concealed the Conclusion  [F9]'..(software and ' (CPU)' or ''))
+    print('CTC build F9-20261222-W1012D')
     require('packcheck')(L)
     displayPath='save/display.dat'
     previous=0
     local opts={path='save/records.dat',audio=audio,graphics=R,seed=os.time()%4294967296,
         opened=os.getenv('CTC_ORIGINAL_LOCKS')~='1'}
+    opts.reference,opts.direct=true,true
+    opts.wholeStep=true
+    opts.enhancedPickup=true
+    opts.shortVolley=true
+    opts.clearPlus,opts.cutMissLaser,opts.fixReentry=true,true,true
     if os.getenv('CTC_TEST_FRAMES')and os.getenv('CTC_TEST_DIR')then
         driver=require('tests.native')
         driver.options(opts)
@@ -93,8 +99,9 @@ function FocusLoseFunc()
 end
 function FrameFunc()
     if driver then return driver.step(u)end
-    local dt=T.step(u.scene=='play')
-    local keys=Input.sample()
+    local playing=u.scene=='play' and not u.playback
+    local dt=T.step(playing,false)
+    local keys=Input.sample(false,false,playing)
     if u.saveIssue=='write' and not u.playback then
         local k=L.Input.Keyboard
         local retry=k.F5 and (k.GetKeyState(k.F5) or L.GetLastKey and L.GetLastKey()==k.F5)

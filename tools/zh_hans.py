@@ -139,7 +139,10 @@ def charset(source, src):
         for value in row:
             chars.update(value)
     for name in RUNTIME_MODULES:
-        chars.update((src / f"{name}.lua").read_text(encoding="utf-8"))
+        # Preserve the order of the ctc-zh-4 slots. The comparison bound
+        # and the kana used only by the Japanese menu need no Chinese cell.
+        ui = (src / f"{name}.lua").read_text(encoding="utf-8")
+        chars.update(set(ui) - {"\u9fff", "ペ"})
     # The title, name and dialogue can quote one another.
     inventory = "".join(sorted(c for c in chars if not c.isascii()))
     return dict.fromkeys(FORMS, inventory)

@@ -44,15 +44,22 @@ function M.focus()
 end
 local previous=0
 function M.reset()previous=0 end
-function M.sample()
+function M.sample(reference,fine,wholeStep)
     if waiting then M.focus()end
     local keys=0
     for code,flag in pairs(mask)do if K.GetKeyState(code)then keys=bit.bor(keys,flag)end end
     -- A complete press and release can arrive in the same SDL event batch.
     local key=L.GetLastKey and mask[L.GetLastKey()]
     local output=keys
-    if key and bit.band(previous,key)==0 then output=bit.bor(output,key)end
+    if key and bit.band(previous,key)==0 and (not reference or key>Key.GAMEPLAY)
+        and not ((fine or wholeStep) and key<=Key.SLOW) then
+        output=bit.bor(output,key)
+    end
     previous=keys
-    return output
+    if not fine then return output end
+    local raw=bit.band(keys,Key.DIRECTIONS)
+    if K.GetKeyState(K.LeftShift)then raw=raw+16 end
+    if K.GetKeyState(K.RightShift)then raw=raw+32 end
+    return output,raw
 end
 return M

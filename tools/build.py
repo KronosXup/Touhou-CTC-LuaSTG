@@ -34,6 +34,8 @@ MESA = {
 def options():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("original", type=Path, help="Japanese touhou-ctc_2.01.zip")
+    cli.add_argument("--scc", type=Path, help="Local Spell Card Collection ZIP")
+    cli.add_argument("--lettering", type=Path, help="CTC Lishu font source ZIP for --zh-hans")
     language = cli.add_mutually_exclusive_group()
     language.add_argument("--zh", type=Path, help="Original fan translation ZIP")
     language.add_argument("--zh-hans", type=Path, help="Independent Simplified Chinese resource directory")
@@ -200,6 +202,8 @@ def run(opts):
         verified(opts.zh, CHINESE)
     if opts.zh_hans and not (opts.zh_hans / "index.json").is_file():
         raise SystemExit("Pass the directory created by tools/zh_bitmap.py")
+    if opts.lettering and not opts.zh_hans:
+        raise SystemExit("--lettering requires --zh-hans")
     if opts.engine_zip:
         verified(opts.engine_zip, ENGINE[opts.target][2])
     if not shutil.which("node"):
@@ -233,11 +237,16 @@ def run(opts):
                 check=True,
             )
 
-        run_tool("prepare.py", package)
+        run_tool("prepare.py", package, *(("--scc", opts.scc) if opts.scc else ()))
         if opts.zh:
             run_tool("localize.py", package, opts.zh)
         if opts.zh_hans:
             run_tool("zh_hans.py", package, opts.zh_hans)
+            scc_text = opts.zh_hans / "text" / "scc.json"
+            if opts.scc and scc_text.is_file():
+                run_tool("scc_zh.py", "--text", scc_text)
+        if opts.lettering:
+            run_tool("lettering.py", package, opts.zh_hans, opts.lettering)
         install_engine(opts, folder, work)
         sound = native_sound(opts, folder)
         if (folder / "save").exists():

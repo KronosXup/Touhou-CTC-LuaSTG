@@ -63,6 +63,7 @@ function R.init()
     R.pixelArt()
     data['art/labels.png']={64,144}
     data['art/reward.png']={256,48}
+    data['art/focus.png']={128,64}
 end
 local function load(file)
     if not file or file==''then file=R.white end
@@ -203,7 +204,7 @@ local function pic(file,x,y,l,t,w,h,a,rot,sx,sy,col,mode,rx,ry)
         ax,ay,bx,by=ax*cosK,ax*sinK,-by*sinK,by*cosK
     elseif (not rx or rx==0 and (not ry or ry==0)) and
         texture~='player/thc_marisa/image/player_marisa.png' and texture~='player/thc_marisa/image/gauge.png' and
-        not (texture=='builtin/shot.png' and l==1 and t==94)then
+        texture~='art/focus.png'then
         x=floor(x-ax+.5)+ax;y=floor(y-by+.5)+by
     end
     if rx and rx~=0 then local factor=cos(rad(rx));ay=ay*factor;by=by*factor end
@@ -338,7 +339,8 @@ function R.plane(e,x,y,z)
         point3D(c,x-ux+vx,y-uy+vy,z-uz+vz,d.l,d.b,col,points[4]))
 end
 local verts={}
-function R.effect(o)
+function R.effect(o,x,y)
+    x,y=x or o.x,y or o.y
     local list=o.vertex
     if #list<3 or o.alpha<=0 or o.sx==0 or o.sy==0 then return end
     local file=o.texture or R.white
@@ -358,7 +360,7 @@ function R.effect(o)
         -- The ending darkens the playfield and the frame with separate
         -- white masks. Here the source color is entirely in the vertices.
         if o.mode==A.SUBTRACT then r,g,b=255-r,255-g,255-b end
-        verts[i]=vertex(p,o.x+v.x*ax+v.y*bx,o.y+v.x*ay+v.y*by,v.u,v.v,rgba(v.a*alpha,r,g,b))
+        verts[i]=vertex(p,x+v.x*ax+v.y*bx,y+v.x*ay+v.y*by,v.u,v.v,rgba(v.a*alpha,r,g,b))
     end
     if o.prim==A.PRIMITIVE_TRIANGLESTRIP then
         if #list==4 then

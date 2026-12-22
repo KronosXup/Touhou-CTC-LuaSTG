@@ -34,9 +34,9 @@ local function draw(u)
     R.pic('script/thc/image/system/logobg.png',320,240,0,0,640,480,255,0,1,1,R.rgb(255,0xb19aab))
     R.pic('player/thc_marisa/image/select.png',234-52*move,245,0,0,512,512,255*f)
     local right=350+58*move
-    T.print('Player Select',right+24,38,48,-3,252*f,0xfff9dc,.89)
-    T.print(zh and '雾雨 魔理沙'or '霧雨 魔理沙',right+68,93,16,-1,255*f,0xffffff,1.42)
-    T.print('Marisa Kirisame',right+60,119,24,-1,228*f,0xffddde)
+    T.ui('Player Select',right+24,38,48,-3,252*f,0xfff9dc,.89)
+    T.ui(zh and '雾雨 魔理沙'or '霧雨 魔理沙',right+68,93,16,-1,255*f,0xffffff,1.42)
+    T.ui('Marisa Kirisame',right+60,119,24,-1,228*f,0xffddde)
     for i,v in ipairs(modes) do
         local sel=i==cursor
         local power=sel and 1-linger or i==u.lastCursor and linger or 0
@@ -44,17 +44,17 @@ local function draw(u)
         local y=162+40*(i-1)
         local color=sel and 0xffffac or 0xf0dafa
         local a=(135+120*power)*f
-        T.print(string.char(64+i),x,y,32,-2,a,color)
-        T.print(v[1],x+33,y-1,16,-1,a,color,1.18+.10*power)
-        T.print(v[2],x+88,y,16,-1,a,color)
+        T.ui(string.char(64+i),x,y,32,-2,a,color)
+        T.ui(v[1],x+33,y-1,16,-1,a,color,1.18+.10*power)
+        T.ui(v[2],x+88,y,16,-1,a,color)
     end
     local v=modes[cursor]
     local x=right+9*linger
-    T.print('Spell Card',x,332,24,-1,235*f,0xffeab5)
+    T.ui('Spell Card',x,332,24,-1,235*f,0xffeab5)
     for i=1,2 do
-        T.print(i==1 and '高速' or '低速',x,341+i*25,16,-2,255*f,0xffc5e4)
-        T.print('「'..v[i+2]..'」',x+36,341+i*25,16,-1,255*f,0xfff5dd)
+        T.ui(i==1 and '高速' or '低速',x,341+i*25,16,-2,255*f,0xffc5e4)
+        T.ui('「'..v[i+2]..'」',x+36,341+i*25,16,-1,255*f,0xfff5dd)
     end
-    T.print(context(u.selection),right+89,449,24,-1,(220+15*glow)*f,0xffe6cd)
+    T.ui(context(u.selection),right+89,449,24,-1,(220+15*glow)*f,0xffe6cd)
 end
 return draw

@@ -28,6 +28,7 @@ if not __debug__:
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("original", type=Path)
+    parser.add_argument("--scc", type=Path, help="Local Spell Card Collection ZIP")
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "data")
     return parser.parse_args()
 
@@ -212,7 +213,7 @@ def media(archive, output, tmp, fonts):
     print(len(meta), "media resources")
 
 
-def compile_scripts(archive, raw, compiled):
+def compile_scripts(archive, raw, compiled, scc=None):
     for path in archive.namelist():
         if not (path.startswith("th_dnh/") and path.endswith(".dnh")):
             continue
@@ -224,15 +225,20 @@ def compile_scripts(archive, raw, compiled):
         destination.write_text(script(archive, name), encoding="utf-8", newline="\n")
     scripts = parse(raw)
     assert len(scripts) == 574
-    Transpiler(scripts).generate(compiled)
+    compiler = Transpiler(scripts)
+    compiler.generate(compiled)
     assert len(list(compiled.glob("u????.lua"))) == 714
     apply(compiled)
+    if scc:
+        from scc import build
+
+        build(scc, compiler, compiled / 'scc')
 
 
-def compile_data(archive, output, tmp):
+def compile_data(archive, output, tmp, scc=None):
     src = output / "src"
     compiled = src / "compiled"
-    compile_scripts(archive, tmp / "dnh", compiled)
+    compile_scripts(archive, tmp / "dnh", compiled, scc)
     for name in (
         "CONFIG",
         "RESULT",
@@ -279,7 +285,7 @@ def main():
         output = tmp / "game"
         output.mkdir()
         with ZipFile(package) as archive:
-            compile_data(archive, output, tmp)
+            compile_data(archive, output, tmp, opt.scc)
         copy_runtime(output)
         output.rename(final)
 

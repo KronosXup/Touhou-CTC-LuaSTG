@@ -19,3 +19,5 @@ python3 -I -B -m unittest discover -s tests -p '*_test.py'
 反馈问题时写明系统、构建版本、语言、机体、难度、路线，以及能复现问题的最短操作。贴日志前删去用户名和个人路径。
 
 提交前检查 `git diff --cached`。原包、字体文件、字图、译文快照、生成的 Lua、存档、录像和日志留在本机。引用外部内容时在[第三方说明](THIRD_PARTY.md)里注明来源和适用许可。
+
+F9 的运行层在 `src/`，转译补丁在 `patches/`，追加卡导入在 `tools/scc.py`。修改后从空目录重建，执行[回放对照](docs/TESTING.md#回放对照)。

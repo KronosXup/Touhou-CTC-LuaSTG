@@ -36,6 +36,14 @@ K.TRANSITION = K.DIRECTIONS + K.ACTIONS + K.PAUSE_OR_QUIT + K.RETRY
 local band = bit.band
 function K.held(keys, mask) return band(keys, mask) ~= 0 end
 
+-- TH14/15 choose diagonals first. With no horizontal key Down wins Up+Down.
+function K.flight(keys)
+    local dx=band(keys,K.LEFT)~=0 and -1 or band(keys,K.RIGHT)~=0 and 1 or 0
+    local up,down=band(keys,K.UP)~=0,band(keys,K.DOWN)~=0
+    local dy=up and (dx~=0 or not down) and -1 or down and 1 or 0
+    return dx,dy
+end
+
 function K.axes(keys)
     local dx = band(keys, K.RIGHT) / K.RIGHT - band(keys, K.LEFT) / K.LEFT
     local dy = band(keys, K.DOWN) / K.DOWN - band(keys, K.UP) / K.UP

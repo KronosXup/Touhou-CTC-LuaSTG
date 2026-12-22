@@ -134,8 +134,10 @@ function P.build(s, storage, remembered)
     return list, saved
 end
 
+function P.current(p) return p.scc or p.stages[p.stage] end
+
 local function selectRank(p)
-    local st = p.stages[p.stage]
+    local st = P.current(p)
     local g = st.groups[p.card]
     p.rank = 1
     if not st.single then
@@ -179,12 +181,12 @@ function P.new(s, storage, ship, restore)
     return p
 end
 
-function P.row(p) return p.stages[p.stage].groups[p.card].slots[p.rank] end
+function P.row(p) return P.current(p).groups[p.card].slots[p.rank] end
 function P.move(p, dir)
-    local st = p.stages[p.stage]
+    local st = P.current(p)
     if p.depth == 1 then
         p.stage = cycle(p.stage, dir, #p.stages)
-        p.card = firstOpen(p.stages[p.stage].groups)
+        p.card = firstOpen(P.current(p).groups)
         selectRank(p)
     elseif p.depth == 2 then
         p.card = cycle(p.card, dir, #st.groups)
@@ -206,9 +208,12 @@ function P.move(p, dir)
 end
 
 function P.key(p, edges)
-    local st = p.stages[p.stage]
+    local st = P.current(p)
     if Key.held(edges, Key.BACK_OR_QUIT) then
         if p.depth == 1 then return 'exit' end
+        if p.scc then
+            p.card, p.rank, p.scc = p.scc.previousCard, p.scc.previousRank, nil
+        end
         p.depth = p.depth - 1
         p.slide = 0
         return 'back'

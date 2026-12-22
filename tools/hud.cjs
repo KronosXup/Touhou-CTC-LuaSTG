@@ -133,3 +133,16 @@ const icons=sizes.map((n,i)=>{
     return bytes;
 });
 fs.writeFileSync(path.join(output,'runtime/icons/ctc.ico'),Buffer.concat([head,...icons]));
+
+// The focus indicator uses a 10x10 region at (27,27), separate from shots.
+const focus = canvas(128, 64);
+for (let y = 26; y < 38; y++) {
+    for (let x = 26; x < 38; x++) {
+        const distance = Math.hypot(x + .5 - 32, y + .5 - 32);
+        const coverage = radius => Math.max(0, Math.min(1, radius + .5 - distance));
+        const outer = Math.round(255 * coverage(4.75));
+        const inner = Math.round(255 * coverage(2.75));
+        focus.p.set([255, inner, inner, outer], (y * focus.w + x) * 4);
+    }
+}
+write('art/focus.png', focus);

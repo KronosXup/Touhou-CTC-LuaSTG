@@ -4,6 +4,8 @@
 
 danmaq 制作『東方夢終劇 ～ Concealed the Conclusion』v2.01 の非公式移植です。独自の DNH 変換ツールと互換レイヤーを使い、原作のスクリプトと danmaq の FLAN ライブラリを LuaSTG Evo 0.3.1 上で動作させます。Linux x86_64 と Windows x64 の一人用です。
 
+F9 版では移動を毎秒 60 回判定し、フレーム間の短いボタン入力も記録します。配布版には本編の 388 枚に加え、END 氏のスペルカードコレクションから 29 枚の Another Last Word を収録しています。スペルプラクティスのステージ選択画面で C キーを押すと追加カードの一覧が開きます。X キーで戻ります。
+
 ## ダウンロード
 
 [ゲーム本体](https://github.com/KronosXup/Touhou-CTC-LuaSTG/releases/latest)をダウンロードし、書き込み可能なフォルダーに展開してください。初期設定は簡体字中国語です。日本語で遊ぶ場合は次の方法で起動してください。
@@ -14,6 +16,8 @@ danmaq 制作『東方夢終劇 ～ Concealed the Conclusion』v2.01 の非公�
 更新前に `save` フォルダーをバックアップしてください。
 
 ## ソースからビルド
+
+[追加カード](docs/BUILD.md#another-last-word)には `--scc`、[簡体字版の書体](docs/BUILD.md#f9-完整构建)には `--lettering` でそれぞれの ZIP ファイルを指定します。PowerShell では `-SccZip` と `-Lettering` を使います。
 
 [日本語版 v2.01](https://github.com/danmaq/touhou-ctc-danmakufu/releases/tag/v2.01) の ZIP ファイルを展開せずに用意してください。Python 3.11 以上、Node.js 22.2 以上、Linux では C コンパイラも必要です。Evo はビルド時に取得し、ハッシュを確認します。
 

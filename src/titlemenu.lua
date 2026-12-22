@@ -1,6 +1,7 @@
 -- Keep the original title suspended while choosing a ship or a spell.
 local Key = require('keys')
 local Practice = require('spellmenu')
+local SCC = require('scc')
 local ReplayMenu = require('replaymenu')
 local zh = require('language').zh
 local band, bor, bnot = bit.band, bit.bor, bit.bnot
@@ -106,7 +107,15 @@ local function selection(s, phase, player)
 end
 
 local function openPractice(u, restore)
+    -- The picker parks the title script between LoadMusic and PlayMusic.
+    local w = u.world
+    if u.audio and w.music == 0 and w.nextMusic then u.audio.music(w, w.nextMusic, true) end
     u.spells = Practice.new(u.world.stage, u.storage, u.player, restore)
+    if restore and u.lastSCC then
+        local p, origin = u.spells, u.sccOrigin
+        if origin then p.stage, p.card, p.rank = origin.stage, origin.card, origin.rank end
+        SCC.open(p, u.storage.selection, u.lastSCC)
+    end
     u.scene = 'practice'
     u:transition()
     if not restore then u:sound('@accept') end
@@ -116,6 +125,12 @@ function M.practiceInput(u, edges, span)
     local p = u.spells
     p.age, p.slide = p.age + span, p.slide + span
     p.shipAge = (p.shipAge or 30) + span
+    if SCC.cards and p.depth == 1 and held(edges, Key.USER) and not held(edges, Key.BACK_OR_QUIT) then
+        u.sccOrigin = {stage=p.stage, card=p.card, rank=p.rank}
+        SCC.open(p, u.storage.selection, u.lastSCC)
+        u:transition()
+        return u:sound('@accept')
+    end
     local action = Practice.key(p, edges)
     if not action then return end
     if action == 'move' then return u:sound('@select') end
@@ -127,9 +142,8 @@ function M.practiceInput(u, edges, span)
     elseif action == 'play' then
         local card = Practice.row(p)
         u.player = p.ship
-        u.storage.selection.spell = card.id + 1
-        u.world.stage:SetResumeSpell(card.id)
-        u:enter({ stage = 7, route = p.stages[p.stage].route, level = card.level, spell = card.id })
+        if not card.scc then u.world.stage:SetResumeSpell(card.id) end
+        u:enter({ stage = 7, route = Practice.current(p).route, level = card.level, spell = card.id, scc = card.scc })
     end
     u:sound((action == 'back' or action == 'exit') and '@cancel' or '@accept')
 end

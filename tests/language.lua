@@ -2,9 +2,61 @@
 package.path='src/?.lua;'..package.path
 local language=require('language')
 local W=require('world')
-local pages=language.zh and 9 or 3
+local pages=language.numerals and 22 or language.zh and 9 or 3
 local expected=os.getenv('CTC_EXPECT_LOCALE')
 if expected then assert(language.zh==(expected=='zh'),'unexpected language')end
+local function check(row,alternate)
+    for _,v in ipairs(row[1])do
+        if v>=0 and v~=21 then assert((v>=12)==alternate)end
+    end
+end
+if language.numerals then
+    local menu=language.table('tth_menu').TEX_TEXT_CACHE
+    local spell=language.table('tth_spell').TEX_TEXT_CACHE
+    local function count(rows)
+        local n=0
+        for _,row in ipairs(rows)do
+            for _,v in ipairs(row[1])do if v==21 then n=n+1 end end
+        end
+        return n
+    end
+    assert(language.files[22]=='art/zh/numerals.png')
+    assert(count(menu)==40)
+    assert(count(language.table('tth_ed').TEX_TEXT_CACHE)==10)
+    local function mixed(text,expected)
+        local list={}
+        for c in text:gmatch('[%z\1-\127\194-\244][\128-\191]*')do
+            list[#list+1]=language.glyph(c,16)
+        end
+        language.numerals.line(list,language.isHan)
+        local n=0
+        for _,entry in ipairs(list)do
+            if entry[1]==21 then
+                n=n+1
+                assert(language.forms.dialogue[entry][1]==21)
+            end
+        end
+        assert(n==expected,text)
+    end
+    mixed('共29张',2)
+    mixed('保存失败  F5 重试',0)
+    mixed('1P 观战 2P 回放',0)
+    mixed('No.123',0)
+    mixed('17:58',0)
+    mixed('F12 还有10秒',2)
+    mixed('魔理沙120%的实力',3)
+    for j=501,538 do check(menu[j+1],false)end
+    for j=641,678 do check(menu[j+1],true)end
+    for j=707,1150 do check(menu[j+1],true)end
+    for j=1151,#menu-1 do check(menu[j+1],false)end
+    for _,row in ipairs(language.table('tth_ed').TEX_TEXT_CACHE)do check(row,false)end
+    for tag,start in pairs{kouma=788,eiya=785,kaei=785,lotus=782,exph=619}do
+        local rows=language.table('tth_'..tag).TEX_TEXT_CACHE
+        for j=start,start+(tag=='exph' and 1 or 5)do check(rows[j+1],true)end
+        for j=501,538 do check(rows[j+1],true)end
+    end
+    for _,card in ipairs(require('scc').cards or {})do check(card.bitmap,true)end
+end
 local tables=0
 for _,name in ipairs{'menu','spell','kouma','eiya','kaei','lotus','exph','ed'}do
     local key='tth_'..name

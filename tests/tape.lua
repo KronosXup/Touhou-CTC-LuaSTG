@@ -51,7 +51,13 @@ local testing={safe=not os.getenv('RISK')}
 local signatureFile=folder..'/signature.dat'
 if arg[1]=='record'then
  local stage,level,route,player,spell=tonumber(arg[3]),tonumber(arg[4]),tonumber(arg[5]),tonumber(arg[6]),tonumber(arg[7])
- local u=U.new{stage=stage,level=level,route=route,player=player,spell=spell,replayDir=folder,seed=738492,testing=testing}
+ local opts={stage=stage,level=level,route=route,player=player,spell=spell,replayDir=folder,seed=738492,testing=testing}
+ if os.getenv('CTC_TAPE_F9') then
+    opts.reference,opts.direct,opts.wholeStep=true,true,true
+    opts.enhancedPickup,opts.shortVolley=true,true
+    opts.clearPlus,opts.cutMissLaser,opts.fixReentry=true,true,true
+ end
+ local u=U.new(opts)
  local w=u.world
  for j=1,198000 do
   local key=288

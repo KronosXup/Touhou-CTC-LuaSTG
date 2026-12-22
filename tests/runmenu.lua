@@ -9,6 +9,7 @@ package.loaded.text = {
         printed[#printed + 1] = { text = text, alpha = alpha, color = color }
     end,
 }
+package.loaded.text.ui = package.loaded.text.print
 local Session = require('session')
 local screen = require('screen')
 local zh = require('language').zh

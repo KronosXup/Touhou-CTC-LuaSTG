@@ -4,7 +4,9 @@
 
 danmaq《東方夢終劇 ～ Concealed the Conclusion》v2.01 的非官方单人移植，支持 Linux x86_64 和 Windows x64。通过自研 DNH 转译器和兼容层，在 LuaSTG Evo 0.3.1 上运行原作脚本和 danmaq 的 FLAN 库。
 
-保留四种机体、博丽点和末符。增加高频输入、低速判定点、未满 P 上线收点、符卡筛选、快速重试和跨平台回放。
+保留四种机体、博丽点和末符。F9 版支持高频输入、低速判定点、未满 P 上线收点和跨平台回放。
+
+发行包收录本篇 388 张符卡与 END 制作的 29 张 Another Last Word。在符卡练习的关卡选择页按 C 进入追加列表，按 X 返回。
 
 ## 下载
 
@@ -15,7 +17,7 @@ danmaq《東方夢終劇 ～ Concealed the Conclusion》v2.01 的非官方单人
 | Windows x64 | `Play.cmd`，黑屏时用 `Software.cmd` | `Japanese.cmd` |
 | Linux x86_64 | `./東方夢終劇` | `CTC_LANG=ja ./東方夢終劇` |
 
-升级前先备份 `save`。详见[操作与存档](docs/PLAY.md)。
+升级请解压到新目录，备份并复制旧版 `save`。详见[操作与存档](docs/PLAY.md)。
 
 ## 从源码构建
 
@@ -35,7 +37,7 @@ danmaq《東方夢終劇 ～ Concealed the Conclusion》v2.01 的非官方单人
 .\build\windows\Touhou-CTC-Modern.exe
 ```
 
-源码默认构建日文版。需要中文时，按[简中构建步骤](docs/BUILD.md#独立简中)获取译文和字体，再用 `--zh-hans` 或 `-ZhHans` 构建。旧汉化 ZIP 仍用 `--zh` 或 `-ChineseZip`。
+源码默认构建日文版。需要中文时，按[简中构建步骤](docs/BUILD.md#独立简中)获取译文和字体，再用 `--zh-hans` 或 `-ZhHans` 构建。旧汉化 ZIP 仍用 `--zh` 或 `-ChineseZip`。还原发行包的字形与追加卡见 [F9 完整构建](docs/BUILD.md#f9-完整构建)。
 
 [构建选项](docs/BUILD.md) · [原版差异](DIFFERENCES.md) · [测试](docs/TESTING.md) · [更新记录](CHANGELOG.md)
 

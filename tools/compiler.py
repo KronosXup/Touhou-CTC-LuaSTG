@@ -641,7 +641,7 @@ class Transpiler:
         # A trailing #ScriptNextStep (EX and PH) does not start another bar.
         return groups
 
-    def generate(self, dest):
+    def generate(self, dest, *, prefix=""):
         dest.mkdir(parents=True, exist_ok=True)
         db = {}
         bars = {}
@@ -656,7 +656,7 @@ class Transpiler:
                 key = "u%04d" % idx
                 s = self.module(n, typ, b)
                 (dest / (key + ".lua")).write_text(s, encoding="utf-8", newline="\n")
-                group[name] = [key, typ]
+                group[name] = [prefix + key, typ]
             if group:
                 db[n.lower()] = group
             elif meta.get("#ScriptPath"):

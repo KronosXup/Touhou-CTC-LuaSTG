@@ -76,13 +76,13 @@ function T.reset()
   release()
   previous=nil
 end
-function T.step(playing)
+function T.step(playing,reference)
   local now=tick()
   local dt=previous and (now-previous)*60 or 1
   previous=now
-  local hz=playing and target or 60
+  local hz=playing and not reference and target or 60
   if rate~=hz then L.SetFPS(hz);rate=hz end
-  if dt<0 or dt>.25*60 then return 1 end
+  if reference or dt<0 or dt>.25*60 then return 1 end
   return math.min(5,dt)
 end
 return T

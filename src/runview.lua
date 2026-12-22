@@ -9,7 +9,7 @@ function V.pause(u)
     for i, row in ipairs(Menu.rows(u)) do
         local selected = u.cursor == i
         local alpha = Menu.enabled(u, row) and 255 or 90
-        T.print(
+        T.ui(
             row.label,
             selected and 68 or 72,
             258 + 28 * (i - 1),
@@ -36,16 +36,16 @@ function V.lost(u)
             x = 136
         end
         local alpha = Menu.enabled(u, row) and fade or fade * 0.35
-        T.print(row.label, x, 218 + 44 * (i - 1), 24, -2, alpha, u.cursor == i and 0xffffff or 0x8181d0)
+        T.ui(row.label, x, 218 + 44 * (i - 1), 24, -2, alpha, u.cursor == i and 0xffffff or 0x8181d0)
     end
 end
 
 local function choices(u, title)
     G.fill(32, 16, 384, 448, 180)
-    T.print(title, 70, 222, 24, -1, 255, 0xfffcff)
+    T.ui(title, 70, 222, 24, -1, 255, 0xfffcff)
     for i, row in ipairs(Menu.rows(u)) do
         local selected = u.cursor == i
-        T.print(
+        T.ui(
             row.label,
             selected and 75 or 80,
             233 + i * 32,
@@ -64,7 +64,7 @@ end
 
 function V.viewer(u)
     if u.scene == 'play' then
-        T.print('Replay', 444, 470, 12, -1, 199, 0xffedc3)
+        T.ui('Replay', 444, 470, 12, -1, 199, 0xffedc3)
     elseif u.scene == 'pause' then
         choices(u, 'Pause')
     else

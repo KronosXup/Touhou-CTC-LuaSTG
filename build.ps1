@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory = $true, Position = 0)][string] $OriginalZip,
     [string] $OutputDir,
     [string] $ChineseZip,
+    [string] $SccZip,
+    [string] $Lettering,
     [string] $ZhHans,
     [string] $EngineZip,
     [string] $MesaDir,
@@ -24,6 +26,8 @@ $pythonArgs += @("-B", "-X", "utf8", (Join-Path $PSScriptRoot "tools/build.py"),
     $OriginalZip, "--target", "windows", "--audio", $Audio)
 if ($OutputDir)  { $pythonArgs += @("--output", $OutputDir) }
 if ($ChineseZip) { $pythonArgs += @("--zh", $ChineseZip) }
+if ($SccZip)    { $pythonArgs += @("--scc", $SccZip) }
+if ($Lettering)   { $pythonArgs += @("--lettering", $Lettering) }
 if ($ZhHans)     { $pythonArgs += @("--zh-hans", $ZhHans) }
 if ($EngineZip)  { $pythonArgs += @("--engine-zip", $EngineZip) }
 if ($MesaDir)    { $pythonArgs += @("--mesa", $MesaDir) }
